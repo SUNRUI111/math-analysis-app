@@ -165,38 +165,39 @@ let currentRotationY = -25
 const isAutoRotate = ref(true)
 let fetchSeq = 0
 let fetchTimer = null
-
-// 将原标签精细化拆分，“圆形”升级为“圆形和扇形”
-const splitShapes = computed(() => {
-  if (!trainData.value?.sandbox_config?.available_shapes) {
-    return [
-      { id: 'rectangle_2d', name: '长方形/正方形', base: 'rectangle' },
-      { id: 'cube_3d', name: '长方体/正方体', base: 'cube' },
-      { id: 'circle_2d', name: '圆形和扇形', base: 'circle' },
-      { id: 'sphere_3d', name: '球体', base: 'circle' },
-      { id: 'cylinder_3d', name: '圆柱', base: 'cylinder' },
-      { id: 'cone_3d', name: '圆锥', base: 'cylinder' }
-    ]
-  }
   
+// 从根本上解决：扁平化映射，后端给什么，前端就精准对应渲染什么，绝不多生漏掉
+const splitShapes = computed(() => {
+  // 定义标准图形映射表 (ID、中文名、对应底层的渲染基类)
+  const shapeMap = {
+    'rectangle': { id: 'rectangle_2d', name: '长方形/正方形', base: 'rectangle' },
+    'cube':      { id: 'cube_3d',      name: '长方体/正方体', base: 'cube' },
+    'circle':    { id: 'circle_2d',    name: '圆形和扇形',   base: 'circle' },
+    'sphere':    { id: 'sphere_3d',    name: '球体',         base: 'circle' },
+    'cylinder':  { id: 'cylinder_3d',  name: '圆柱',         base: 'cylinder' },
+    'cone':      { id: 'cone_3d',      name: '圆锥',         base: 'cylinder' }
+  }
+
+  // 默认兜底显示全部 6 种
+  const defaultList = Object.values(shapeMap)
+
+  if (!trainData.value?.sandbox_config?.available_shapes) {
+    return defaultList
+  }
+
   const originalShapes = trainData.value.sandbox_config.available_shapes
   const list = []
-  
+
   originalShapes.forEach(shape => {
-    if (shape === 'circle') {
-      list.push({ id: 'circle_2d', name: '圆形和扇形', base: 'circle' })
-      list.push({ id: 'sphere_3d', name: '球体', base: 'circle' })
-    } else if (shape === 'rectangle') {
-      list.push({ id: 'rectangle_2d', name: '长方形/正方形', base: 'rectangle' })
-    } else if (shape === 'cube') {
-      list.push({ id: 'cube_3d', name: '长方体/正方体', base: 'cube' })
-    } else if (shape === 'cylinder') {
-      list.push({ id: 'cylinder_3d', name: '圆柱', base: 'cylinder' })
-      list.push({ id: 'cone_3d', name: '圆锥', base: 'cylinder' })
+    if (shapeMap[shape]) {
+      // 命中标准图形，直接按配置输出
+      list.push(shapeMap[shape])
     } else {
+      // 容错：防止后端以后返回了自定义的奇怪图形
       list.push({ id: shape, name: shape, base: shape })
     }
   })
+
   return list
 })
 
@@ -269,14 +270,14 @@ const calculatedFormulas = computed(() => {
       const perimeterVal = 2 * PI * r
       const areaVal = PI * r * r
       formulasList.push({
-        label: '圆的周长 (C)',
+        label: '圆的周长',
         formula: 'C = 2 * π * r',
         process: `2 × 3.14 × ${r}`,
         result: perimeterVal.toFixed(2),
         hasPi: true
       })
       formulasList.push({
-        label: '圆的面积 (S)',
+        label: '圆的面积',
         formula: 'S = π * r²',
         process: `3.14 × ${r} × ${r}`,
         result: areaVal.toFixed(2),
@@ -287,14 +288,14 @@ const calculatedFormulas = computed(() => {
       const perimeterVal = arcLength + 2 * r
       const areaVal = (a / 360) * PI * r * r
       formulasList.push({
-        label: '扇形周长 (C)',
+        label: '扇形周长',
         formula: 'C = (a/360) * 2πr + 2r',
         process: `(${a}/360) × 2 × 3.14 × ${r} + 2 × ${r}`,
         result: perimeterVal.toFixed(2),
         hasPi: true
       })
       formulasList.push({
-        label: '扇形面积 (S)',
+        label: '扇形面积',
         formula: 'S = (a/360) * π * r²',
         process: `(${a}/360) × 3.14 × ${r} × ${r}`,
         result: areaVal.toFixed(2),
@@ -307,14 +308,14 @@ const calculatedFormulas = computed(() => {
     const areaVal = 4 * PI * r * r
     const volumeVal = (4 / 3) * PI * Math.pow(r, 3)
     formulasList.push({
-      label: '球体表面积 (S)',
+      label: '球体表面积',
       formula: 'S = 4 * π * r²',
       process: `4 × 3.14 × ${r} × ${r}`,
       result: areaVal.toFixed(2),
       hasPi: true
     })
     formulasList.push({
-      label: '球体体积 (V)',
+      label: '球体体积',
       formula: 'V = 4/3 * π * r³',
       process: `4/3 × 3.14 × ${r}³`,
       result: volumeVal.toFixed(2),
@@ -326,14 +327,14 @@ const calculatedFormulas = computed(() => {
     const perimeterVal = 2 * (w + h)
     const areaVal = w * h
     formulasList.push({
-      label: '周长 (C)',
+      label: '周长',
       formula: 'C = 2 * (l + w)',
       process: `2 × (${w} + ${h})`,
       result: perimeterVal.toString(),
       hasPi: false
     })
     formulasList.push({
-      label: '面积 (S)',
+      label: '面积',
       formula: 'S = l * w',
       process: `${w} × ${h}`,
       result: areaVal.toString(),
@@ -345,14 +346,14 @@ const calculatedFormulas = computed(() => {
     const surfaceVal = 2 * (w * h + h * d + w * d)
     const volumeVal = w * h * d
     formulasList.push({
-      label: '表面积 (S)',
+      label: '表面积',
       formula: 'S = 2 * (l*w + w*h + l*h)',
       process: `2 × (${w}×${h} + ${h}×${d} + ${w}×${d})`,
       result: surfaceVal.toString(),
       hasPi: false
     })
     formulasList.push({
-      label: '体积 (V)',
+      label: '体积',
       formula: 'V = l * w * h',
       process: `${w} × ${h} × ${d}`,
       result: volumeVal.toString(),
@@ -366,14 +367,14 @@ const calculatedFormulas = computed(() => {
     const areaVal = 2 * sBase + sSide
     const volumeVal = sBase * h
     formulasList.push({
-      label: '圆柱表面积 (S)',
+      label: '圆柱表面积',
       formula: 'S = 2πr² + 2πrh',
       process: `2×3.14×${r}² + 2×3.14×${r}×${h}`,
       result: areaVal.toFixed(2),
       hasPi: true
     })
     formulasList.push({
-      label: '圆柱体积 (V)',
+      label: '圆柱体积',
       formula: 'V = π * r² * h',
       process: `3.14 × ${r}² × ${h}`,
       result: volumeVal.toFixed(2),
@@ -388,14 +389,14 @@ const calculatedFormulas = computed(() => {
     const areaVal = sBase + sSide
     const volumeVal = (1 / 3) * PI * r * r * h
     formulasList.push({
-      label: '圆锥表面积 (S)',
+      label: '圆锥表面积',
       formula: 'S = πr² + πrl (l为母线)',
-      process: `3.14×${r}² + 3.14×${r}×sqrt(${r}²+${h}²)`,
+      process: `3.14×${r}² + 3.14×${r}×√(${r}²+${h}²)`,
       result: areaVal.toFixed(2),
       hasPi: true
     })
     formulasList.push({
-      label: '圆锥体积 (V)',
+      label: '圆锥体积',
       formula: 'V = 1/3 * π * r² * h',
       process: `1/3 × 3.14 × ${r}² × ${h}`,
       result: volumeVal.toFixed(2),
@@ -834,7 +835,9 @@ const hexToRgba = (hex, alpha) => {
 }
 
 const drawScene = () => {
+  // 严格防空防御：如果没有拿到 ctx，立刻拦截不执行，防止底层抛错挂起导致整个 Vue 被阻塞
   if (!ctx) return
+  
   ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
   ctx.setFillStyle('#f8fafc')
   ctx.fillRect(0, 0, canvasWidth.value, canvasHeight.value)
@@ -847,7 +850,7 @@ const drawScene = () => {
     if (resourceType === '3d_sandbox') {
       const active = splitShapes.value.find(s => s.id === selectedSandboxShape.value)
       
-      // 双极别参数查找和硬兜底，完全保证长方形与长方体由于命名不统一导致图像黑屏/空白的问题
+      // 双级别参数查找和硬兜底，完全保证长方形与长方体由于命名不统一导致图像黑屏/空白的问题
       const getParam = (names, dflt) => {
         for (let name of names) {
           const val = currentParamValues.value[name]
@@ -958,23 +961,33 @@ const selectOption = (key) => {
   selectedAnswer.value = key
 }
 
+// 核心时序修复
 onMounted(async () => {
   const instance = getCurrentInstance()
   const scope = instance?.proxy
+  
+  // 1. 确保 Vue 响应式 DOM 树和虚拟 DOM 更新完毕
   await nextTick()
   
-  uni.createSelectorQuery()
-    .in(scope)
-    .select('#threeCanvas')
-    .boundingClientRect(res => {
-      if (res) {
-        canvasWidth.value = res.width
-        canvasHeight.value = res.height
-      }
-      ctx = uni.createCanvasContext('threeCanvas', scope)
-      drawScene()
-      runAnimate()
-    }).exec()
+  // 2. 增加延时。针对微信小程序/Uni-App底层视图渲染，
+  // 延时 150ms 后再去执行 Selector 查询，确保 canvas 节点已经在原生渲染层就绪
+  setTimeout(() => {
+    uni.createSelectorQuery()
+      .in(scope)
+      .select('#threeCanvas')
+      .boundingClientRect(res => {
+        if (res) {
+          canvasWidth.value = res.width
+          canvasHeight.value = res.height
+        }
+        // 3. 获取 Canvas 上下文
+        ctx = uni.createCanvasContext('threeCanvas', scope)
+        
+        // 4. 正式初始化图像
+        drawScene()
+        runAnimate()
+      }).exec()
+  }, 150)
   
   if (props.currentNode) fetchTrainData()
 })

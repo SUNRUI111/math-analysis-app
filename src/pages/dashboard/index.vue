@@ -2,22 +2,6 @@
   <view class="dashboard-view">
     <view class="header">
       <view class="header-left">
-        <view class="legend">
-          <view class="legend-item">
-            <view class="dot green"></view>
-            <text>已掌握</text>
-          </view>
-          <view class="legend-item">
-            <view class="dot yellow"></view>
-            <text>模糊</text>
-          </view>
-          <view class="legend-item">
-            <view class="dot red"></view>
-            <text>漏洞</text>
-          </view>
-        </view>
-      </view>
-      <view class="header-right">
         <view class="mode-switch">
           <view 
             class="switch-btn" 
@@ -32,6 +16,22 @@
             @click="switchMode('training')"
           >
             训练
+          </view>
+        </view>
+      </view>
+      <view class="header-right">
+        <view class="legend">
+          <view class="legend-item">
+            <view class="dot green"></view>
+            <text>已掌握</text>
+          </view>
+          <view class="legend-item">
+            <view class="dot yellow"></view>
+            <text>模糊</text>
+          </view>
+          <view class="legend-item">
+            <view class="dot red"></view>
+            <text>漏洞</text>
           </view>
         </view>
       </view>
@@ -78,7 +78,7 @@
             <textarea 
               v-model="userInput" 
               @confirm="sendMessage"
-              :placeholder="isDiagnoseEnded ? '本轮思维摸底已完成，请前往树状图查看报告！' : '输入你的想法...'"
+              :placeholder="isDiagnoseEnded ? '本节思维摸底已完成！' : '输入你的想法...'"
               :disabled="isAiTyping || isDiagnoseEnded"
               class="input-textarea"
               auto-height
@@ -198,7 +198,7 @@ const findParentNode = (node) => {
     if (!current || !current.children) return null
     for (const child of current.children) {
       if (child.id === node.id) {
-        return parent
+        return current
       }
       const found = walk(current, child)
       if (found) return found
@@ -292,22 +292,43 @@ const handleNodeClick = async (node) => {
           data: { node_id: node.id },
           header: { 'Content-Type': 'application/json' }
         })
-        
+
         if (response.statusCode === 200) {
-          const data = response.data
-          messages.value = [{
-            role: 'assistant',
-            text: data.first_message
-          }]
+          // normalize backend envelope: { status, resource_id, ...resource_data }
+          let payload = response.data || {}
+          if (payload.status) {
+            const { status, resource_id, ...rest } = payload
+            payload = rest
+            if (resource_id) payload.resource_id = resource_id
+          }
+
+          const firstMsg = payload.first_message || payload.firstMessage || payload.message || ''
+
+          // split into first sentence and the rest for separate-line rendering
+          let firstPart = firstMsg
+          let restPart = ''
+          if (firstMsg && (firstMsg.indexOf('\n\n') >= 0 || firstMsg.indexOf('\n') >= 0)) {
+            const parts = firstMsg.split(/\n\s*\n|\n/, 2)
+            firstPart = parts[0] || ''
+            restPart = parts[1] || ''
+          } else {
+            const m = firstMsg.match(/[。！？.!?]/)
+            if (m && typeof m.index === 'number') {
+              const idx = m.index + m[0].length
+              firstPart = firstMsg.slice(0, idx)
+              restPart = firstMsg.slice(idx).trim()
+            }
+          }
+
+          const composed = restPart ? (firstPart + '<br/>' + restPart) : firstPart
+          messages.value = [{ role: 'assistant', text: composed }]
+          console.debug('[diagnose/start] loaded first_message')
         } else {
           throw new Error('网络请求失败')
         }
       } catch (error) {
         console.error('获取开场白失败:', error)
-        messages.value = [{
-          role: 'assistant',
-          text: `宝贝，我们来消灭这片叶子吧！准备好开始挑战【${node.name}】了吗？`
-        }]
+        messages.value = [{ role: 'assistant', text: `宝贝，我们来消灭这片叶子吧！准备好开始挑战【${node.name}】了吗？` }]
       }
     }
     
@@ -416,7 +437,10 @@ onMounted(() => {
 }
 
 .header-left {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  /* keep space but avoid child stretching */
+  flex: 1 1 auto;
 }
 
 .header-right {
@@ -447,19 +471,23 @@ onMounted(() => {
 .dot.red { background: #e74c3c; }
 
 .mode-switch {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   background: #f1f5f9;
   border-radius: 20px;
   padding: 3px;
+  gap: 6px;
 }
 
 .switch-btn {
-  padding: 8px 18px;
+  padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
   color: #64748b;
   border-radius: 17px;
-  transition: all 0.3s ease;
+  transition: all 0.18s ease;
+  display: inline-flex;
+  align-items: center;
 }
 
 .switch-btn.active {
@@ -477,7 +505,7 @@ onMounted(() => {
 
 .tree-section {
   flex-shrink: 0;
-  height: 180px;
+  height: 130px;
   border-bottom: 1px solid #e2e8f0;
   overflow: hidden;
 }
@@ -530,7 +558,7 @@ onMounted(() => {
 
 .chat-scroll {
   flex: 1;
-  padding: 15px;
+  padding: 15px 15px 110px 15px;
 }
 
 .message-row {
@@ -563,21 +591,25 @@ onMounted(() => {
   background: #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
   line-height: 1.6;
-  font-size: 14px;
+  font-size: 10px;
 }
 
 .user .bubble {
   background: #95ec69;
   color: #000;
+  font-size: 10px;
 }
 
 .input-area {
   background: #fff;
-  padding: 10px 15px;
+  padding: 8px 12px;
   border-top: 1px solid #e2e8f0;
   display: flex;
   gap: 10px;
   flex-shrink: 0;
+  position: sticky;
+  bottom: 8px;
+  z-index: 10;
 }
 
 .input-textarea {

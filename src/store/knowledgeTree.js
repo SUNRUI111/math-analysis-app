@@ -6,7 +6,58 @@ const state = reactive({
   diagnosisHistory: {}
 })
 
-// Removed hardcoded test data: tree should come from backend via fetchTree().
+const TRAIN_TREE_DATA = {
+  "id": "root_training_mind",
+  "name": "数学实操训练图谱",
+  "type": "root",
+  "children": [
+    {
+      "id": "branch_num_sense",
+      "name": "代数基础",
+      "status": "",
+      "children": [
+        { "id": "TRAIN_NUM_FRACTION_VISUAL", "name": "分数的动态切割", "resource_id": "RES_NUM_FRACTION_VISUAL" },
+        { "id": "TRAIN_NUM_RATIO_BALANCE", "name": "方程与比例平衡", "resource_id": "RES_NUM_RATIO_BALANCE" }
+      ]
+    },
+    {
+      "id": "branch_spatial_geometry",
+      "name": "几何空间",
+      "status": "",
+      "children": [
+        { "id": "TRAIN_GEO_BASE_PERCEIVE", "name": "基础图形感知", "resource_id": "RES_GEO_BASE_PERCEIVE" },
+        { "id": "TRAIN_GEO_COMPREHENSIVE_QUIZ", "name": "复合图形练习", "resource_id": "RES_GEO_COMPREHENSIVE_QUIZ" }
+      ]
+    },
+    {
+      "id": "branch_modeling_app",
+      "name": "应用题",
+      "status": "",
+      "children": [
+        { "id": "TRAIN_APP_WATER_FLOW", "name": "流水与注水问题", "resource_id": "RES_APP_WATER_FLOW" },
+        { "id": "TRAIN_APP_LINE_SCENE", "name": "行程与相遇问题", "resource_id": "RES_APP_LINE_SCENE" }
+      ]
+    },
+    {
+      "id": "branch_logical_reasoning",
+      "name": "逻辑推理",
+      "status": "",
+      "children": [
+        { "id": "TRAIN_LOG_BOX_DROP", "name": "抽屉原理可视化", "resource_id": "RES_LOG_BOX_DROP" },
+        { "id": "TRAIN_LOG_MATRIX_ELIMINATE", "name": "排除法解谜题", "resource_id": "RES_LOG_MATRIX_ELIMINATE" }
+      ]
+    },
+    {
+      "id": "branch_data_probability",
+      "name": "统计概率",
+      "status": "",
+      "children": [
+        { "id": "TRAIN_STAT_DICE_SIM", "name": "抛硬币与掷骰子", "resource_id": "RES_STAT_DICE_SIM" },
+        { "id": "TRAIN_STAT_CHART_DYNAMIC", "name": "折线与条形统计图", "resource_id": "RES_STAT_CHART_DYNAMIC" }
+      ]
+    }
+  ]
+}
 
 async function fetchTree() {
   try {
@@ -66,7 +117,8 @@ async function fetchTrainTree() {
     }
   } catch (error) {
     console.error('获取后端训练树失败:', error)
-    state.treeData = null
+    console.debug('[knowledgeTree] 使用后备训练树数据')
+    state.treeData = TRAIN_TREE_DATA
   }
 }
 

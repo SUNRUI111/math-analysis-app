@@ -22,12 +22,12 @@
             v-for="(leaf, index) in currentLeafNodes" 
             :key="leaf.id"
             class="puzzle-piece"
-            :class="[getPuzzleShape(index), getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
+            :class="[getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
             @click="handleLeafClick(leaf)"
           >
-            <view class="piece-content">
-              <text class="piece-name">{{ leaf.name }}</text>
-              <view class="piece-status">{{ getStatusText(leaf) }}</view>
+            <view class="leaf-content">
+              <text class="star-icon">★</text>
+              <text class="piece-name" number-of-lines="1">{{ leaf.name }}</text>
             </view>
           </view>
         </view>
@@ -214,8 +214,8 @@ watch(currentLeafNodes, (val) => {
 
 .leaf-section {
   flex-shrink: 0;
-  height: 80px;
-  padding: 8px 0;
+  height: 64px;
+  padding: 6px 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -234,145 +234,110 @@ watch(currentLeafNodes, (val) => {
   display: flex;
   height: 100%;
   align-items: center;
+  justify-content: center;
+  gap: 18px;
 }
 
 .puzzle-piece {
   flex-shrink: 0;
-  height: 75px;
-  min-width: 90px;
+  height: 48px;
+  width: 100px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.2s ease;
+  transition: transform 0.15s ease;
   cursor: pointer;
   position: relative;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15);
+  background: transparent;
+  box-shadow: none;
+  margin: 0;
+  border-radius: 50%;
 }
 
 .puzzle-piece:active {
   transform: scale(0.95);
 }
 
-.puzzle-piece.selected {
-  transform: scale(1.03);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+/* no parent scaling on select; star itself handles selection */
+
+.star-icon {
+  font-size: 24px;
+  line-height: 1;
+  transition: transform 0.18s ease, text-shadow 0.18s ease;
+  /* subtle ambient halo */
+  text-shadow: 0 0 6px rgba(0,0,0,0.06);
 }
 
-.piece-content {
+/* status colors applied to star directly */
+.puzzle-piece.green .star-icon { color: #2ecc71; }
+.puzzle-piece.yellow .star-icon { color: #f1c40f; }
+.puzzle-piece.red .star-icon { color: #e74c3c; }
+.puzzle-piece.gray .star-icon { color: #999999; }
+
+.puzzle-piece.selected { transform: none; }
+.puzzle-piece.selected .star-icon {
+  transform: scale(1.18);
+}
+
+/* default selected (not-yet-done) uses blue halo and blue text */
+.puzzle-piece.selected .star-icon {
+  text-shadow:
+    0 0 6px rgba(74,144,226,0.9),
+    0 0 12px rgba(74,144,226,0.6),
+    0 0 20px rgba(74,144,226,0.35);
+  color: #4a90e2;
+}
+.puzzle-piece.selected .piece-name {
+  color: #4a90e2;
+  font-weight: 600;
+}
+
+/* when a completed leaf (status color) is selected, use same-color halo + text */
+.puzzle-piece.green.selected .star-icon {
+  /* green halo */
+  text-shadow:
+    0 0 6px rgba(46,204,113,0.95),
+    0 0 12px rgba(46,204,113,0.6),
+    0 0 20px rgba(46,204,113,0.35);
+  color: #2ecc71;
+}
+.puzzle-piece.green.selected .piece-name { color: #2ecc71; font-weight: 600; }
+
+.puzzle-piece.yellow.selected .star-icon {
+  /* yellow halo */
+  text-shadow:
+    0 0 6px rgba(241,196,15,0.95),
+    0 0 12px rgba(241,196,15,0.6),
+    0 0 20px rgba(241,196,15,0.35);
+  color: #f1c40f;
+}
+.puzzle-piece.yellow.selected .piece-name { color: #f1c40f; font-weight: 600; }
+
+.puzzle-piece.red.selected .star-icon {
+  /* red halo */
+  text-shadow:
+    0 0 6px rgba(231,76,60,0.95),
+    0 0 12px rgba(231,76,60,0.6),
+    0 0 20px rgba(231,76,60,0.35);
+  color: #e74c3c;
+}
+.puzzle-piece.red.selected .piece-name { color: #e74c3c; font-weight: 600; }
+
+.leaf-content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 12px;
 }
 
 .piece-name {
   font-size: 11px;
-  font-weight: 600;
-  color: #ffffff;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.piece-status {
-  font-size: 9px;
-  padding: 2px 6px;
-  border-radius: 8px;
+  color: #334155;
   margin-top: 4px;
-  color: #ffffff;
-  font-weight: 500;
-  background: rgba(255, 255, 255, 0.3);
+  max-width: 90px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.puzzle-piece.single {
-  background: #5a9cf8;
-  border-radius: 10px;
-  width: 110px;
-}
-
-.puzzle-piece.left {
-  background: #5a9cf8;
-  border-radius: 10px 0 0 10px;
-  width: 95px;
-}
-
-.puzzle-piece.left::after {
-  content: '';
-  position: absolute;
-  right: -12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 36px;
-  background: inherit;
-  border-radius: 0 12px 12px 0;
-}
-
-.puzzle-piece.middle {
-  background: #5a9cf8;
-  width: 95px;
-  margin: 0 -12px;
-  z-index: 1;
-}
-
-.puzzle-piece.middle::before {
-  content: '';
-  position: absolute;
-  left: -12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 36px;
-  background: inherit;
-  border-radius: 12px 0 0 12px;
-}
-
-.puzzle-piece.middle::after {
-  content: '';
-  position: absolute;
-  right: -12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 36px;
-  background: inherit;
-  border-radius: 0 12px 12px 0;
-}
-
-.puzzle-piece.right {
-  background: #5a9cf8;
-  border-radius: 0 10px 10px 0;
-  width: 95px;
-  margin-left: -12px;
-}
-
-.puzzle-piece.right::before {
-  content: '';
-  position: absolute;
-  left: -12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 36px;
-  background: inherit;
-  border-radius: 12px 0 0 12px;
-}
-
-.puzzle-piece.green { background: linear-gradient(135deg, #2ecc71 0%, #27ae60 100%); }
-.puzzle-piece.yellow { background: linear-gradient(135deg, #f1c40f 0%, #f39c12 100%); }
-.puzzle-piece.red { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); }
-.puzzle-piece.gray { background: linear-gradient(135deg, #999999 0%, #7f8c8d 100%); }
-
-.puzzle-piece.green .piece-status { background: rgba(255, 255, 255, 0.3); }
-.puzzle-piece.yellow .piece-status { background: rgba(255, 255, 255, 0.3); }
-.puzzle-piece.red .piece-status { background: rgba(255, 255, 255, 0.3); }
-.puzzle-piece.gray .piece-status { background: rgba(255, 255, 255, 0.3); }
-
-.empty-leaf {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 60px;
-  color: #94a3b8;
-  font-size: 12px;
-}
+/* removed old puzzle-piece shape styles; leaves are star-only now */
 </style>

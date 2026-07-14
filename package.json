@@ -1,0 +1,26 @@
+{
+  "name": "math-analysis-miniprogram",
+  "version": "1.0.0",
+  "description": "数学诊断工具小程序",
+  "scripts": {
+    "dev:mp-weixin": "uni -p mp-weixin",
+    "build:mp-weixin": "uni build -p mp-weixin",
+    "dev:h5": "uni -p h5",
+    "build:h5": "uni build -p h5"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5020120260710001",
+    "vue": "^3.4.21",
+    "marked": "^18.0.6"
+  },
+  "devDependencies": {
+    "@dcloudio/uni-automator": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/uni-cli-shared": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/uni-stacktracey": "3.0.0-alpha-5020120260710001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020120260710001",
+    "vite": "^5.2.8"
+  }
+}

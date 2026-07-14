@@ -17,43 +17,105 @@
       @touchcancel="handleTouchEnd"
     ></canvas>
     
-    <!-- 动态交互控制区（根据后端 mode 自动切换） -->
-    <view class="interactive-container" v-if="trainData?.interactive_data">
+    <!-- 动态交互控制区 -->
+    <view class="interactive-container" v-if="trainData">
       
-      <!-- 模式 1: 滑块交互模式 (拉伸、折叠、切割) -->
-      <view v-if="['slider_scale_y', 'slider_fold', 'slider_cut'].includes(trainData.interactive_data.mode)">
-        <view class="slider-label">
-          当前数值: {{ currentSliderValue }} 
-          <text class="target-tip"> (目标: {{ trainData.interactive_data.target_value }})</text>
-        </view>
-        <slider 
-          :min="trainData.interactive_data.slider_min"
-          :max="trainData.interactive_data.slider_max"
-          :value="currentSliderValue"
-          @change="onSliderChange"
-          activeColor="#4a90e2"
-          backgroundColor="#e2e8f0"
-          block-size="20"
-        />
-      </view>
-
-      <!-- 模式 2: 按钮触发动画模式 (如抽屉原理投掷) -->
-      <view v-if="trainData.interactive_data.mode === 'button_trigger'" class="button-trigger-zone">
-        <button class="action-btn" @tap="triggerActionAnimation">开始随机投掷模拟</button>
-      </view>
-
-      <!-- 核心选择题答题卡区域 -->
-      <view class="quiz-zone" v-if="trainData.interactive_data.question_text">
-        <view class="question-text">{{ trainData.interactive_data.question_text }}</view>
-        <view class="options-list">
+      <!-- 1. 沙盒感知模式控制区 (3d_sandbox) -->
+      <view v-if="trainData.resource_type === '3d_sandbox'" class="sandbox-control-zone">
+        <!-- 图形切换 Tab -->
+        <view class="shape-tabs">
           <view 
-            v-for="item in trainData.interactive_data.options" 
-            :key="item.key"
-            :class="['option-item', selectedAnswer === item.key ? (item.key === trainData.interactive_data.correct_answer ? 'correct' : 'wrong') : '']"
-            @tap="selectOption(item.key)"
+            v-for="shape in splitShapes" 
+            :key="shape.id"
+            :class="['tab-item', selectedSandboxShape === shape.id ? 'active' : '']"
+            @tap="switchSandboxShape(shape.id)"
           >
-            <text class="option-key">{{ item.key }}.</text>
-            <text class="option-val">{{ item.text }}</text>
+            {{ shape.name }}
+          </view>
+        </view>
+        
+        <!-- 动态多滑块 -->
+        <view class="sliders-list">
+          <view 
+            v-for="slider in currentSliders" 
+            :key="slider.param"
+            class="slider-item"
+          >
+            <view class="slider-label">
+              {{ slider.label }}: <text class="param-value">{{ currentParamValues[slider.param] }}{{ slider.param === 'a' ? '°' : '' }}</text>
+            </view>
+            <slider 
+              :min="slider.min"
+              :max="slider.max"
+              :value="currentParamValues[slider.param]"
+              @change="onSandboxSliderChange($event, slider.param)"
+              activeColor="#3b82f6"
+              backgroundColor="#e2e8f0"
+              block-size="18"
+            />
+          </view>
+        </view>
+
+        <!-- 实时公式显示与计算结果 -->
+        <view class="formula-card" v-if="calculatedFormulas && calculatedFormulas.length > 0">
+          <view class="formula-title">📐 实时几何公式与计算：</view>
+          <view 
+            v-for="(item, index) in calculatedFormulas" 
+            :key="index"
+            class="formula-line"
+          >
+            <view class="formula-raw">{{ item.label }}: {{ item.formula }}</view>
+            <view class="formula-calc">
+              <text class="calc-process">= {{ item.process }}</text>
+              <text class="calc-result"> {{ item.hasPi ? '≈' : '=' }} {{ item.result }}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 2. 标准例题交互模式控制区 -->
+      <view v-else-if="trainData.interactive_data">
+        <!-- 模式 1: 单一滑块交互 -->
+        <view v-if="['slider_scale_y', 'slider_fold', 'slider_cut'].includes(trainData.interactive_data.mode)">
+          <view class="slider-label">
+            当前数值: {{ currentSliderValue }} 
+            <text class="target-tip"> (目标: {{ trainData.interactive_data.target_value }})</text>
+          </view>
+          <slider 
+            :min="trainData.interactive_data.slider_min"
+            :max="trainData.interactive_data.slider_max"
+            :value="currentSliderValue"
+            @change="onSliderChange"
+            activeColor="#4a90e2"
+            backgroundColor="#e2e8f0"
+            block-size="20"
+          />
+        </view>
+
+        <!-- 模式 2: 按钮触发动画 -->
+        <view v-if="trainData.interactive_data.mode === 'button_trigger'" class="button-trigger-zone">
+          <button class="action-btn" @tap="triggerActionAnimation">开始随机投掷模拟</button>
+        </view>
+
+        <!-- 选择题答题卡区域 -->
+        <view class="quiz-zone" v-if="trainData.quiz_data || trainData.interactive_data.question_text">
+          <view class="question-text">
+            {{ trainData.quiz_data?.question_text || trainData.interactive_data.question_text }}
+          </view>
+          <view class="options-list">
+            <view 
+              v-for="item in (trainData.quiz_data?.options || trainData.interactive_data.options)" 
+              :key="item.key"
+              :class="['option-item', selectedAnswer === item.key ? (item.key === (trainData.quiz_data?.correct_answer || trainData.interactive_data.correct_answer) ? 'correct' : 'wrong') : '']"
+              @tap="selectOption(item.key)"
+            >
+              <text class="option-key">{{ item.key }}.</text>
+              <text class="option-val">{{ item.text }}</text>
+            </view>
+          </view>
+          <view class="analysis-box" v-if="selectedAnswer === (trainData.quiz_data?.correct_answer || trainData.interactive_data.correct_answer)">
+            <text class="analysis-title">💡 解析：</text>
+            <text class="analysis-text">{{ trainData.quiz_data?.analysis || '空间感太棒了！' }}</text>
           </view>
         </view>
       </view>
@@ -67,7 +129,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, getCurrentInstance, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, watch, getCurrentInstance, nextTick, computed } from 'vue'
 
 const props = defineProps({
   currentNode: {
@@ -83,12 +145,13 @@ const props = defineProps({
 const isLoading = ref(true)
 const trainData = ref(null)
 
-// 动态交互绑定值
 const currentSliderValue = ref(0)
 const selectedAnswer = ref('')
 const isTriggered = ref(false)
 
-// 画布尺寸属性
+const selectedSandboxShape = ref('')
+const currentParamValues = ref({})
+
 const canvasWidth = ref(320)
 const canvasHeight = ref(280)
 
@@ -97,15 +160,253 @@ let animationId = null
 let rotation = 0
 let touchStartX = 0
 let touchStartY = 0
-let currentRotationX = 15 // 初始化微调视角
-let currentRotationY = -15
+let currentRotationX = 20 
+let currentRotationY = -25
 const isAutoRotate = ref(true)
-// fetch sequence and debounce timer to avoid overlapping heavy work
 let fetchSeq = 0
 let fetchTimer = null
 
+// 将原标签精细化拆分，“圆形”升级为“圆形和扇形”
+const splitShapes = computed(() => {
+  if (!trainData.value?.sandbox_config?.available_shapes) {
+    return [
+      { id: 'rectangle_2d', name: '长方形/正方形', base: 'rectangle' },
+      { id: 'cube_3d', name: '长方体/正方体', base: 'cube' },
+      { id: 'circle_2d', name: '圆形和扇形', base: 'circle' },
+      { id: 'sphere_3d', name: '球体', base: 'circle' },
+      { id: 'cylinder_3d', name: '圆柱', base: 'cylinder' },
+      { id: 'cone_3d', name: '圆锥', base: 'cylinder' }
+    ]
+  }
+  
+  const originalShapes = trainData.value.sandbox_config.available_shapes
+  const list = []
+  
+  originalShapes.forEach(shape => {
+    if (shape === 'circle') {
+      list.push({ id: 'circle_2d', name: '圆形和扇形', base: 'circle' })
+      list.push({ id: 'sphere_3d', name: '球体', base: 'circle' })
+    } else if (shape === 'rectangle') {
+      list.push({ id: 'rectangle_2d', name: '长方形/正方形', base: 'rectangle' })
+    } else if (shape === 'cube') {
+      list.push({ id: 'cube_3d', name: '长方体/正方体', base: 'cube' })
+    } else if (shape === 'cylinder') {
+      list.push({ id: 'cylinder_3d', name: '圆柱', base: 'cylinder' })
+      list.push({ id: 'cone_3d', name: '圆锥', base: 'cylinder' })
+    } else {
+      list.push({ id: shape, name: shape, base: shape })
+    }
+  })
+  return list
+})
+
+// 动态提取滑块配置并进行深度容错校验
+const currentSliders = computed(() => {
+  const active = splitShapes.value.find(s => s.id === selectedSandboxShape.value)
+  if (!active) return []
+  
+  const baseShape = active.base
+  let sliders = []
+  
+  if (trainData.value?.shape_parameters?.[baseShape]?.sliders) {
+    sliders = JSON.parse(JSON.stringify(trainData.value.shape_parameters[baseShape].sliders))
+  } else {
+    // 本地多端兜底数据集，防止后端未返回滑块
+    if (baseShape === 'circle') {
+      sliders = [{ param: 'r', label: '半径 (r)', min: 1, max: 4, default: 2 }]
+    } else if (baseShape === 'rectangle') {
+      sliders = [
+        { param: 'w', label: '长度 (l)', min: 1, max: 5, default: 3 },
+        { param: 'h', label: '宽度 (w)', min: 1, max: 5, default: 2 }
+      ]
+    } else if (baseShape === 'cube') {
+      sliders = [
+        { param: 'w', label: '长度 (l)', min: 1, max: 5, default: 3 },
+        { param: 'h', label: '宽度 (w)', min: 1, max: 5, default: 2 },
+        { param: 'd', label: '高度 (h)', min: 1, max: 5, default: 2 }
+      ]
+    } else if (baseShape === 'cylinder') {
+      sliders = [
+        { param: 'r', label: '半径 (r)', min: 1, max: 4, default: 2 },
+        { param: 'h', label: '高度 (h)', min: 1, max: 6, default: 4 }
+      ]
+    }
+  }
+  
+  if (active.id === 'circle_2d') {
+    const hasAngle = sliders.some(s => s.param === 'a')
+    if (!hasAngle) {
+      sliders.push({ param: 'a', label: '角度 (a)', min: 0, max: 360, default: 360 })
+    }
+  }
+  
+  return sliders
+})
+
+// 实时几何公式计算器（支持等号判定、平方根完美显示、实时代入计算）
+const calculatedFormulas = computed(() => {
+  const active = splitShapes.value.find(s => s.id === selectedSandboxShape.value)
+  if (!active) return []
+
+  // 严格非空与数值解析，确保公式计算绝不输出 NaN
+  const getSafeNum = (key, def) => {
+    const val = currentParamValues.value[key]
+    return (val !== undefined && val !== null && !isNaN(Number(val))) ? Number(val) : def
+  }
+
+  const r = getSafeNum('r', 2)
+  const h = getSafeNum('h', 3)
+  const w = getSafeNum('w', 3)
+  const d = getSafeNum('d', 2)
+  const a = getSafeNum('a', 360)
+  
+  const PI = Math.PI
+  const formulasList = []
+
+  // A. 圆形和扇形 (涉及圆周率 -> 约等于)
+  if (active.id === 'circle_2d') {
+    if (a >= 360) {
+      const perimeterVal = 2 * PI * r
+      const areaVal = PI * r * r
+      formulasList.push({
+        label: '圆的周长 (C)',
+        formula: 'C = 2 * π * r',
+        process: `2 × 3.14 × ${r}`,
+        result: perimeterVal.toFixed(2),
+        hasPi: true
+      })
+      formulasList.push({
+        label: '圆的面积 (S)',
+        formula: 'S = π * r²',
+        process: `3.14 × ${r} × ${r}`,
+        result: areaVal.toFixed(2),
+        hasPi: true
+      })
+    } else {
+      const arcLength = (a / 360) * 2 * PI * r
+      const perimeterVal = arcLength + 2 * r
+      const areaVal = (a / 360) * PI * r * r
+      formulasList.push({
+        label: '扇形周长 (C)',
+        formula: 'C = (a/360) * 2πr + 2r',
+        process: `(${a}/360) × 2 × 3.14 × ${r} + 2 × ${r}`,
+        result: perimeterVal.toFixed(2),
+        hasPi: true
+      })
+      formulasList.push({
+        label: '扇形面积 (S)',
+        formula: 'S = (a/360) * π * r²',
+        process: `(${a}/360) × 3.14 × ${r} × ${r}`,
+        result: areaVal.toFixed(2),
+        hasPi: true
+      })
+    }
+  }
+  // B. 球体 (涉及圆周率 -> 约等于)
+  else if (active.id === 'sphere_3d') {
+    const areaVal = 4 * PI * r * r
+    const volumeVal = (4 / 3) * PI * Math.pow(r, 3)
+    formulasList.push({
+      label: '球体表面积 (S)',
+      formula: 'S = 4 * π * r²',
+      process: `4 × 3.14 × ${r} × ${r}`,
+      result: areaVal.toFixed(2),
+      hasPi: true
+    })
+    formulasList.push({
+      label: '球体体积 (V)',
+      formula: 'V = 4/3 * π * r³',
+      process: `4/3 × 3.14 × ${r}³`,
+      result: volumeVal.toFixed(2),
+      hasPi: true
+    })
+  }
+  // C. 长方形/正方形 (不含圆周率 -> 精确等号)
+  else if (active.id === 'rectangle_2d') {
+    const perimeterVal = 2 * (w + h)
+    const areaVal = w * h
+    formulasList.push({
+      label: '周长 (C)',
+      formula: 'C = 2 * (l + w)',
+      process: `2 × (${w} + ${h})`,
+      result: perimeterVal.toString(),
+      hasPi: false
+    })
+    formulasList.push({
+      label: '面积 (S)',
+      formula: 'S = l * w',
+      process: `${w} × ${h}`,
+      result: areaVal.toString(),
+      hasPi: false
+    })
+  }
+  // D. 长方体/正方体 (不含圆周率 -> 精确等号)
+  else if (active.id === 'cube_3d') {
+    const surfaceVal = 2 * (w * h + h * d + w * d)
+    const volumeVal = w * h * d
+    formulasList.push({
+      label: '表面积 (S)',
+      formula: 'S = 2 * (l*w + w*h + l*h)',
+      process: `2 × (${w}×${h} + ${h}×${d} + ${w}×${d})`,
+      result: surfaceVal.toString(),
+      hasPi: false
+    })
+    formulasList.push({
+      label: '体积 (V)',
+      formula: 'V = l * w * h',
+      process: `${w} × ${h} × ${d}`,
+      result: volumeVal.toString(),
+      hasPi: false
+    })
+  }
+  // E. 圆柱 (涉及圆周率 -> 约等于)
+  else if (active.id === 'cylinder_3d') {
+    const sBase = PI * r * r
+    const sSide = 2 * PI * r * h
+    const areaVal = 2 * sBase + sSide
+    const volumeVal = sBase * h
+    formulasList.push({
+      label: '圆柱表面积 (S)',
+      formula: 'S = 2πr² + 2πrh',
+      process: `2×3.14×${r}² + 2×3.14×${r}×${h}`,
+      result: areaVal.toFixed(2),
+      hasPi: true
+    })
+    formulasList.push({
+      label: '圆柱体积 (V)',
+      formula: 'V = π * r² * h',
+      process: `3.14 × ${r}² × ${h}`,
+      result: volumeVal.toFixed(2),
+      hasPi: true
+    })
+  }
+  // F. 圆锥 (涉及圆周率 -> 约等于，使用兼容性极好的 sqrt 字符展示)
+  else if (active.id === 'cone_3d') {
+    const l = Math.sqrt(r * r + h * h) 
+    const sBase = PI * r * r
+    const sSide = PI * r * l
+    const areaVal = sBase + sSide
+    const volumeVal = (1 / 3) * PI * r * r * h
+    formulasList.push({
+      label: '圆锥表面积 (S)',
+      formula: 'S = πr² + πrl (l为母线)',
+      process: `3.14×${r}² + 3.14×${r}×sqrt(${r}²+${h}²)`,
+      result: areaVal.toFixed(2),
+      hasPi: true
+    })
+    formulasList.push({
+      label: '圆锥体积 (V)',
+      formula: 'V = 1/3 * π * r² * h',
+      process: `1/3 × 3.14 × ${r}² × ${h}`,
+      result: volumeVal.toFixed(2),
+      hasPi: true
+    })
+  }
+
+  return formulasList
+})
+
 const fetchTrainData = async () => {
-  // debounce rapid switches
   if (fetchTimer) clearTimeout(fetchTimer)
   fetchTimer = setTimeout(async () => {
     if (!props.currentNode) {
@@ -113,10 +414,8 @@ const fetchTrainData = async () => {
       return
     }
 
-    // increment fetch sequence and capture local id
     const mySeq = ++fetchSeq
 
-    // stop animation and clear canvas to avoid long-running draw work
     if (animationId) {
       clearTimeout(animationId)
       animationId = null
@@ -126,46 +425,44 @@ const fetchTrainData = async () => {
       try {
         ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
         ctx.draw(true)
-      } catch (e) {
-        // ignore canvas clear errors
-      }
+      } catch (e) {}
     }
 
     isLoading.value = true
     trainData.value = null
-    selectedAnswer.value = '' // 重置答案
+    selectedAnswer.value = ''
     isTriggered.value = false
 
     try {
+      const parentNodeId = props.parentNode?.id || props.currentNode?.parent_id || props.currentNode?.parentId
       const response = await uni.request({
         url: 'http://localhost:8000/api/train/start',
         method: 'POST',
         timeout: 5000,
         data: {
-          parent_node_id: props.parentNode?.id,
-          leaf_node_id: props.currentNode.id
+          parent_node_id: parentNodeId,
+          leaf_node_id: props.currentNode.id,
+          leaf_node_name: props.currentNode.name
         },
         header: { 'Content-Type': 'application/json' }
       })
 
-      // ignore stale responses
-      if (mySeq !== fetchSeq) {
-        console.log('[ThreeScene] stale train/start response ignored')
-        return
-      }
+      if (mySeq !== fetchSeq) return
 
       if (response && response.statusCode === 200) {
-        // keep logs minimal to avoid heavy serialization
-        console.log('[ThreeScene] train/start ok')
-        // normalize backend envelope: { status, resource_id, ...resource_data }
         let payload = response.data || {}
-        if (payload.status) {
+        if (payload.status === "success") {
           const { status, resource_id, ...rest } = payload
           payload = rest
           if (resource_id) payload.resource_id = resource_id
         }
         trainData.value = payload
-        console.log('[ThreeScene] trainData updated:', trainData.value)
+
+        if (splitShapes.value.length > 0) {
+          selectedSandboxShape.value = splitShapes.value[0].id
+        }
+        
+        initializeSliders()
 
         const mode = trainData.value?.interactive_data?.mode
         if (mode === 'slider_scale_y' && trainData.value.three_config?.height) {
@@ -174,10 +471,8 @@ const fetchTrainData = async () => {
           currentSliderValue.value = trainData.value.interactive_data.slider_min || 0
         }
 
-        // short delay then draw
         setTimeout(() => {
           drawScene()
-          // restart auto-rotate
           isAutoRotate.value = true
           runAnimate()
         }, 120)
@@ -185,14 +480,37 @@ const fetchTrainData = async () => {
         throw new Error('训练启动请求失败')
       }
     } catch (error) {
-      console.error('请求3D训练启动接口失败:', error)
+      console.error('无法连通API服务，启动离线教学沙盒方案:', error)
+      trainData.value = { resource_type: '3d_sandbox' }
+      if (splitShapes.value.length > 0) {
+        selectedSandboxShape.value = splitShapes.value[0].id
+      }
+      initializeSliders()
+      setTimeout(() => {
+        drawScene()
+        isAutoRotate.value = true
+        runAnimate()
+      }, 120)
     } finally {
       isLoading.value = false
     }
   }, 120)
 }
 
-// 3D 矩阵投影核心计算
+const initializeSliders = () => {
+  currentParamValues.value = {}
+  currentSliders.value.forEach(item => {
+    currentParamValues.value[item.param] = item.default ?? item.min ?? 1
+  })
+}
+
+const switchSandboxShape = (shapeId) => {
+  selectedSandboxShape.value = shapeId
+  initializeSliders()
+  drawScene()
+}
+
+// 3D 投影计算
 const project = (x, y, z, angleX, angleY) => {
   const radX = angleX * Math.PI / 180
   const radY = angleY * Math.PI / 180
@@ -205,8 +523,12 @@ const project = (x, y, z, angleX, angleY) => {
   const y1 = y * cosX - z * sinX
   const z1 = y * sinX + z * cosX
   const x1 = x * cosY + z1 * sinY
+  const z2 = -x * sinY + z1 * cosY
   
-  const scale = 35 // 适应性缩放因子
+  const fov = 300
+  const distance = 8
+  const scale = (fov / (distance + z2)) * 0.95
+  
   return {
     x: canvasWidth.value / 2 + x1 * scale,
     y: canvasHeight.value / 2 - y1 * scale
@@ -214,7 +536,7 @@ const project = (x, y, z, angleX, angleY) => {
 }
 
 const drawGrid = (ctx) => {
-  ctx.setStrokeStyle('#e2e8f0')
+  ctx.setStrokeStyle('#e8ecf3')
   ctx.setLineWidth(1)
   const gridSize = 25
   const offsetX = canvasWidth.value / 2
@@ -233,193 +555,272 @@ const drawGrid = (ctx) => {
   }
 }
 
-// 1. 绘制标准圆柱/拉伸圆柱
-const drawCylinder = (ctx, config, angleX, angleY) => {
-  const radiusTop = config.radiusTop || 3
-  const radiusBottom = config.radiusBottom || 3
-  const cylHeight = trainData.value?.interactive_data?.mode === 'slider_scale_y' ? currentSliderValue.value : (config.height || 6)
-  const segments = config.radialSegments || 16
-  const color = config.color || '#4CAF50'
-  
+const applyEdgeStyle = (ctx, defaultColor = '#1a202c') => {
+  const edgeConfig = trainData.value?.render_config?.edge_style
+  if (edgeConfig) {
+    ctx.setStrokeStyle(edgeConfig.color || defaultColor)
+    ctx.setLineWidth(edgeConfig.linewidth || 3)
+  } else {
+    ctx.setStrokeStyle(defaultColor)
+    ctx.setLineWidth(2)
+  }
+}
+
+// 绘制平面圆（支持扇形裁剪）
+const drawFlatCircle = (ctx, radius, angleLimit, color, angleX, angleY) => {
+  const segments = 60
   const points = []
-  for (let i = 0; i < segments; i++) {
-    const angle = (i / segments) * Math.PI * 2
-    points.push({ x: Math.cos(angle) * radiusTop, y: -cylHeight / 2, z: Math.sin(angle) * radiusTop })
-    points.push({ x: Math.cos(angle) * radiusBottom, y: cylHeight / 2, z: Math.sin(angle) * radiusBottom })
+  const centerPt = project(0, 0, 0, angleX, angleY)
+  
+  for (let i = 0; i <= segments; i++) {
+    const currentAngleRad = ((i / segments) * angleLimit * Math.PI) / 180
+    points.push({
+      x: Math.cos(currentAngleRad) * radius,
+      y: 0,
+      z: Math.sin(currentAngleRad) * radius
+    })
   }
   
   const projected = points.map(p => project(p.x, p.y, p.z, angleX, angleY))
   
-  for (let i = 0; i < segments; i++) {
-    const idx = i * 2
-    const nextIdx = ((i + 1) % segments) * 2
-    
-    ctx.beginPath()
-    ctx.moveTo(projected[idx].x, projected[idx].y)
-    ctx.lineTo(projected[idx + 1].x, projected[idx + 1].y)
-    ctx.lineTo(projected[nextIdx + 1].x, projected[nextIdx + 1].y)
-    ctx.lineTo(projected[nextIdx].x, projected[nextIdx].y)
-    ctx.closePath()
-    
-    const avgZ = (points[idx].z + points[idx + 1].z + points[nextIdx].z + points[nextIdx + 1].z) / 4
-    if (avgZ < -0.8) continue
-    
-    const alpha = 0.5 + (avgZ + 1) * 0.3
-    ctx.setFillStyle(hexToRgba(color, alpha))
-    ctx.fill()
-    ctx.setStrokeStyle(color)
-    ctx.stroke()
+  ctx.beginPath()
+  if (angleLimit < 360) {
+    ctx.moveTo(centerPt.x, centerPt.y)
+  } else {
+    ctx.moveTo(projected[0].x, projected[0].y)
   }
   
-  const topCenter = project(0, cylHeight / 2, 0, angleX, angleY)
-  ctx.beginPath()
-  ctx.arc(topCenter.x, topCenter.y, radiusTop * Math.abs(Math.cos(angleX * Math.PI / 180)), 0, Math.PI * 2)
-  ctx.setFillStyle(hexToRgba(color, 0.7))
+  for (let i = 0; i <= segments; i++) {
+    ctx.lineTo(projected[i].x, projected[i].y)
+  }
+  
+  if (angleLimit < 360) {
+    ctx.lineTo(centerPt.x, centerPt.y)
+  }
+  ctx.closePath()
+  
+  ctx.setFillStyle(hexToRgba(color, 0.45))
   ctx.fill()
-  ctx.setStrokeStyle(color)
+  applyEdgeStyle(ctx, '#5b21b6')
   ctx.stroke()
 }
 
-// 2. 绘制立方体与折叠变体、截面切面
-const drawCube = (ctx, config, angleX, angleY) => {
-  const size = config.size || 2
-  const color = config.color || '#3b82f6'
+// 绘制立体球体
+const drawSphere = (ctx, config, angleX, angleY) => {
+  const radius = Number(config.radius || 2)
+  const color = config.color || '#8b5cf6'
+  const posX = (config.position && config.position[0]) || 0
+  const posY = (config.position && config.position[1]) || 0
+  const posZ = (config.position && config.position[2]) || 0
+
+  const rings = 8
+  const sectors = 12
+
+  for (let i = 0; i <= rings; i++) {
+    const theta = (i * Math.PI) / rings
+    const sinTheta = Math.sin(theta)
+    const cosTheta = Math.cos(theta)
+
+    ctx.beginPath()
+    for (let j = 0; j <= sectors; j++) {
+      const phi = (j * Math.PI * 2) / sectors
+      const x = Math.cos(phi) * sinTheta * radius + posX
+      const y = cosTheta * radius + posY
+      const z = Math.sin(phi) * sinTheta * radius + posZ
+      
+      const pt = project(x, y, z, angleX, angleY)
+      if (j === 0) ctx.moveTo(pt.x, pt.y)
+      else ctx.lineTo(pt.x, pt.y)
+    }
+    ctx.setStrokeStyle(hexToRgba(color, 0.45))
+    ctx.setLineWidth(1)
+    ctx.stroke()
+  }
+
+  const center = project(posX, posY, posZ, angleX, angleY)
+  const fov = 300
+  const distance = 8
+  const projScale = (fov / (distance + posZ)) * 0.95
+  const pixelRadius = radius * projScale
+
+  ctx.beginPath()
+  ctx.arc(center.x, center.y, pixelRadius, 0, Math.PI * 2)
+  ctx.setFillStyle(hexToRgba(color, 0.2))
+  ctx.fill()
+  applyEdgeStyle(ctx, '#5b21b6')
+  ctx.stroke()
+}
+
+// 绘制圆柱
+const drawCylinder = (ctx, config, angleX, angleY) => {
+  const radiusTop = Number(config.radiusTop || config.radius || 3)
+  const radiusBottom = Number(config.radiusBottom || config.radius || 3)
+  const cylHeight = Number(config.height || 6)
+  const segments = config.radialSegments || 24
+  const color = config.color || '#4CAF50'
+  const posX = (config.position && config.position[0]) || 0
+  const posY = (config.position && config.position[1]) || 0
+  const posZ = (config.position && config.position[2]) || 0
+
+  const topPoints = []
+  const bottomPoints = []
+
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
+    topPoints.push({
+      x: Math.cos(angle) * radiusTop + posX,
+      y: cylHeight / 2 + posY,
+      z: Math.sin(angle) * radiusTop + posZ
+    })
+    bottomPoints.push({
+      x: Math.cos(angle) * radiusBottom + posX,
+      y: -cylHeight / 2 + posY,
+      z: Math.sin(angle) * radiusBottom + posZ
+    })
+  }
+
+  const projectedTop = topPoints.map(p => project(p.x, p.y, p.z, angleX, angleY))
+  const projectedBottom = bottomPoints.map(p => project(p.x, p.y, p.z, angleX, angleY))
+
+  for (let i = 0; i < segments; i++) {
+    const nextIdx = (i + 1) % segments
+    const avgZ = (topPoints[i].z + topPoints[nextIdx].z) / 2
+    const shade = 0.5 + (avgZ / (radiusTop || 1)) * 0.35
+
+    ctx.beginPath()
+    ctx.moveTo(projectedTop[i].x, projectedTop[i].y)
+    ctx.lineTo(projectedTop[nextIdx].x, projectedTop[nextIdx].y)
+    ctx.lineTo(projectedBottom[nextIdx].x, projectedBottom[nextIdx].y)
+    ctx.lineTo(projectedBottom[i].x, projectedBottom[i].y)
+    ctx.closePath()
+
+    ctx.setFillStyle(hexToRgba(color, shade))
+    ctx.fill()
+    ctx.setStrokeStyle(hexToRgba(color, 0.3))
+    ctx.setLineWidth(1)
+    ctx.stroke()
+  }
+
+  // 顶面
+  ctx.beginPath()
+  ctx.moveTo(projectedTop[0].x, projectedTop[0].y)
+  for (let i = 1; i < segments; i++) ctx.lineTo(projectedTop[i].x, projectedTop[i].y)
+  ctx.closePath()
+  ctx.setFillStyle(hexToRgba(color, 0.8))
+  ctx.fill()
+  applyEdgeStyle(ctx, '#0f5132')
+  ctx.stroke()
+
+  // 底面
+  ctx.beginPath()
+  ctx.moveTo(projectedBottom[0].x, projectedBottom[0].y)
+  for (let i = 1; i < segments; i++) ctx.lineTo(projectedBottom[i].x, projectedBottom[i].y)
+  ctx.closePath()
+  applyEdgeStyle(ctx, '#0f5132')
+  ctx.stroke()
+}
+
+// 绘制圆锥
+const drawCone = (ctx, config, angleX, angleY) => {
+  const radius = Number(config.radius || 2)
+  const coneHeight = Number(config.height || 4.5)
+  const segments = 24
+  const color = config.color || '#10b981'
   
-  let vertices = [
-    [-size,-size,-size], [size,-size,-size], [size,size,-size], [-size,size,-size],
-    [-size,-size,size], [size,-size,size], [size,size,size], [-size,size,size]
+  const bottomPoints = []
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
+    bottomPoints.push({
+      x: Math.cos(angle) * radius,
+      y: -coneHeight / 2,
+      z: Math.sin(angle) * radius
+    })
+  }
+  
+  const apex = project(0, coneHeight / 2, 0, angleX, angleY)
+  const projectedBottom = bottomPoints.map(p => project(p.x, p.y, p.z, angleX, angleY))
+  
+  for (let i = 0; i < segments; i++) {
+    const nextIdx = (i + 1) % segments
+    const avgZ = (bottomPoints[i].z + bottomPoints[nextIdx].z) / 2
+    const shade = 0.5 + (avgZ / radius) * 0.35
+    
+    ctx.beginPath()
+    ctx.moveTo(apex.x, apex.y)
+    ctx.lineTo(projectedBottom[i].x, projectedBottom[i].y)
+    ctx.lineTo(projectedBottom[nextIdx].x, projectedBottom[nextIdx].y)
+    ctx.closePath()
+    
+    ctx.setFillStyle(hexToRgba(color, shade))
+    ctx.fill()
+    ctx.setStrokeStyle(hexToRgba(color, 0.2))
+    ctx.setLineWidth(1)
+    ctx.stroke()
+  }
+  
+  // 底面
+  ctx.beginPath()
+  ctx.moveTo(projectedBottom[0].x, projectedBottom[0].y)
+  for (let i = 1; i < segments; i++) ctx.lineTo(projectedBottom[i].x, projectedBottom[i].y)
+  ctx.closePath()
+  ctx.setFillStyle(hexToRgba(color, 0.8))
+  ctx.fill()
+  applyEdgeStyle(ctx, '#0f5132')
+  ctx.stroke()
+}
+
+// 绘制长方体与长方形（深度加强：强力容错，彻底解决 NaN 导致的不渲染问题）
+const drawCube = (ctx, config, angleX, angleY) => {
+  const sizeParam = config.size || [2, 2, 2]
+  const size = Array.isArray(sizeParam) ? sizeParam : [sizeParam, sizeParam, sizeParam]
+  const color = config.color || '#3b82f6'
+  const posX = (config.position && config.position[0]) || 0
+  const posY = (config.position && config.position[1]) || 0
+  const posZ = (config.position && config.position[2]) || 0
+  
+  // 强力排查 NaN：如果转换出来是非数，立刻强制重置为默认值
+  const parseVal = (v, fallback) => {
+    const n = Number(v)
+    return (isNaN(n) || n === 0) ? fallback : n
+  }
+
+  const halfX = parseVal(size[0], 3) / 2
+  const halfY = parseVal(size[1], 2) / 2
+  const halfZ = parseVal(size[2], 2) / 2
+  
+  const vertices = [
+    [-halfX,-halfY,-halfZ], [halfX,-halfY,-halfZ], [halfX,halfY,-halfZ], [-halfX,halfY,-halfZ],
+    [-halfX,-halfY,halfZ], [halfX,-halfY,halfZ], [halfX,halfY,halfZ], [-halfX,halfY,halfZ]
+  ].map(v => ({ x: v[0] + posX, y: v[1] + posY, z: v[2] + posZ }))
+  
+  const faces = [
+    [0,1,2,3], // 后
+    [1,5,6,2], // 右
+    [5,4,7,6], // 前
+    [4,0,3,7], // 左
+    [3,2,6,7], // 上
+    [0,4,5,1]  // 下
   ]
-  const faces = [[0,1,2,3],[1,5,6,2],[5,4,7,6],[4,0,3,7],[3,2,6,7],[0,4,5,1]]
-  const projected = vertices.map(v => project(v[0], v[1], v[2], angleX, angleY))
+  
+  const projected = vertices.map(v => project(v.x, v.y, v.z, angleX, angleY))
   
   faces.forEach((face) => {
     const points = face.map(i => projected[i])
     let avgZ = 0
-    face.forEach(i => { avgZ += vertices[i][2] })
+    face.forEach(i => { avgZ += vertices[i].z })
     avgZ /= face.length
-    if (avgZ < 0) return
     
     ctx.beginPath()
     ctx.moveTo(points[0].x, points[0].y)
-    for (let i = 1; i < points.length; i++) { ctx.lineTo(points[i].x, points[i].y) }
+    for (let i = 1; i < points.length; i++) { 
+      ctx.lineTo(points[i].x, points[i].y) 
+    }
     ctx.closePath()
     
-    const alpha = 0.6 + (avgZ + 1) * 0.2
+    const alpha = 0.55 + (avgZ / (Math.max(halfZ, 1) * 4)) * 0.25
     ctx.setFillStyle(hexToRgba(color, alpha))
     ctx.fill()
-    ctx.setStrokeStyle(color)
-    ctx.setLineWidth(2)
-    ctx.stroke()
-  })
-
-  // 如果处于“立体截面切割”模式，动态渲染红色的切割面
-  if (trainData.value?.interactive_data?.mode === 'slider_cut') {
-    ctx.setStrokeStyle('rgba(231, 76, 60, 0.9)')
-    ctx.setFillStyle(trainData.value.three_config?.plane_color || 'rgba(231, 76, 60, 0.4)')
-    ctx.setLineWidth(2)
-    
-    // 根据滑块弧度计算倾斜切面的投影点
-    const angleRad = (currentSliderValue.value * Math.PI) / 180
-    const offset = Math.tan(angleRad) * size
-    
-    const cutVertices = [
-      [-size, offset, -size], [size, -offset, -size],
-      [size, -offset, size], [-size, offset, size]
-    ]
-    const pCut = cutVertices.map(v => project(v[0], v[1], v[2], angleX, angleY))
-    
-    ctx.beginPath()
-    ctx.moveTo(pCut[0].x, pCut[0].y)
-    for(let i=1; i<4; i++) ctx.lineTo(pCut[i].x, pCut[i].y)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-  }
-}
-
-// 3. 绘制抽屉原理（多盒子投掷空间分布）
-const drawPigeonholeBoxes = (ctx, config, angleX, angleY) => {
-  const boxCount = config.box_count || 3
-  const boxColor = config.box_color || '#e2e8f0'
-  
-  for (let b = 0; b < boxCount; b++) {
-    const xOffset = (b - (boxCount - 1) / 2) * 3.5 // 盒子横向错开排列
-    
-    // 渲染无盖 3D 开口盒子的拓扑顶点
-    const size = 1.2
-    const vertices = [
-      [-size + xOffset, -size, -size], [size + xOffset, -size, -size], [size + xOffset, size, -size], [-size + xOffset, size, -size],
-      [-size + xOffset, -size, size], [size + xOffset, -size, size], [size + xOffset, size, size], [-size + xOffset, size, size]
-    ]
-    const faces = [[0,1,5,4], [1,2,6,5], [3,0,4,7], [4,5,6,7]] // 隐去顶面
-    const projected = vertices.map(v => project(v[0], v[1], v[2], angleX, angleY))
-    
-    faces.forEach((face) => {
-      const points = face.map(i => projected[i])
-      ctx.beginPath()
-      ctx.moveTo(points[0].x, points[0].y)
-      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y)
-      ctx.closePath()
-      ctx.setFillStyle(hexToRgba(boxColor, 0.6))
-      ctx.fill()
-      ctx.setStrokeStyle('#64748b')
-      ctx.stroke()
-    })
-
-    // 如果触发了动画投掷，模拟在盒子内部绘制落入的小球
-    if (isTriggered.value) {
-      const ballCountInThisBox = b === 1 ? 2 : 1 // 模拟分布：1号盒1个，2号盒2个，3号盒1个
-      const ballColors = config.ball_colors || ['#e74c3c', '#f1c40f']
-      
-      for(let k = 0; k < ballCountInThisBox; k++) {
-        const ballPos = project(xOffset, -size + 0.5 + (k * 0.6), 0)
-        ctx.beginPath()
-        ctx.arc(ballPos.x, ballPos.y, 8, 0, Math.PI * 2)
-        ctx.setFillStyle(ballColors[(b + k) % ballColors.length])
-        ctx.fill()
-      }
-    }
-  }
-}
-
-// 4. 绘制标准球体
-const drawSphere = (ctx, config, angleX, angleY) => {
-  const radius = config.radius || 2
-  const color = config.color || '#8b5cf6'
-  const centerX = canvasWidth.value / 2
-  const centerY = canvasHeight.value / 2
-  const pixelRadius = radius * 35
-  
-  const gradient = ctx.createCircularGradient(centerX, centerY, pixelRadius)
-  gradient.addColorStop(0, hexToRgba(color, 0.9))
-  gradient.addColorStop(0.6, hexToRgba(color, 0.5))
-  gradient.addColorStop(1, hexToRgba(color, 0.2))
-  
-  ctx.beginPath()
-  ctx.arc(centerX, centerY, pixelRadius, 0, Math.PI * 2)
-  ctx.setFillStyle(gradient)
-  ctx.fill()
-  ctx.setStrokeStyle(color)
-  ctx.stroke()
-}
-
-// 5. 绘制标准锥体
-const drawPyramid = (ctx, config, angleX, angleY) => {
-  const size = config.size || 2
-  const color = config.color || '#f59e0b'
-  const vertices = [[0,size,0],[-size,-size,-size],[size,-size,-size],[size,-size,size],[-size,-size,size]]
-  const faces = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[1,4,3,2]]
-  
-  const projected = vertices.map(v => project(v[0], v[1], v[2], angleX, angleY))
-  faces.forEach((face) => {
-    const points = face.map(i => projected[i])
-    ctx.beginPath()
-    ctx.moveTo(points[0].x, points[0].y)
-    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y)
-    ctx.closePath()
-    ctx.setFillStyle(hexToRgba(color, 0.6))
-    ctx.fill()
-    ctx.setStrokeStyle(color)
+    applyEdgeStyle(ctx, '#1e3a8a')
     ctx.stroke()
   })
 }
@@ -435,31 +836,71 @@ const hexToRgba = (hex, alpha) => {
 const drawScene = () => {
   if (!ctx) return
   ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
-  ctx.setFillStyle('#f7f9fc')
+  ctx.setFillStyle('#f8fafc')
   ctx.fillRect(0, 0, canvasWidth.value, canvasHeight.value)
   
   drawGrid(ctx)
   
   if (trainData.value) {
-    // shape_type may be at root or under three_config depending on backend envelope
-    const config = trainData.value.three_config || {}
-    let shapeType = (config.shape_type || trainData.value.shape_type || config.base_shape || '')
-    shapeType = (shapeType || '').toString().toLowerCase()
+    const resourceType = trainData.value.resource_type || ''
+    
+    if (resourceType === '3d_sandbox') {
+      const active = splitShapes.value.find(s => s.id === selectedSandboxShape.value)
+      
+      // 双极别参数查找和硬兜底，完全保证长方形与长方体由于命名不统一导致图像黑屏/空白的问题
+      const getParam = (names, dflt) => {
+        for (let name of names) {
+          const val = currentParamValues.value[name]
+          if (val !== undefined && val !== null && !isNaN(Number(val))) {
+            return Number(val)
+          }
+        }
+        return dflt
+      }
 
-    // 分流定制模型渲染器（使用包含判断以兼容多种后端命名）
-    if (shapeType.includes('fold') || shapeType.includes('cross') || shapeType.includes('cube')) {
-      drawCube(ctx, config, currentRotationX, currentRotationY + rotation)
-    } else if (shapeType.includes('box') || shapeType.includes('pigeon') || shapeType.includes('spatial')) {
-      drawPigeonholeBoxes(ctx, config, currentRotationX, currentRotationY + rotation)
-    } else if (shapeType.includes('cylinder')) {
-      drawCylinder(ctx, config, currentRotationX, currentRotationY + rotation)
-    } else if (shapeType.includes('sphere')) {
-      drawSphere(ctx, config, currentRotationX, currentRotationY + rotation)
+      if (active) {
+        // A. 长方形/正方形 (2D)
+        if (active.id === 'rectangle_2d') {
+          const w = getParam(['w', 'l'], 3)
+          const h = getParam(['h', 'w'], 2)
+          drawCube(ctx, { size: [w, h, 0.01], color: '#3b82f6' }, currentRotationX, currentRotationY + rotation)
+        }
+        // B. 长方体/正方体 (3D)
+        else if (active.id === 'cube_3d') {
+          const w = getParam(['w', 'l'], 3)
+          const h = getParam(['h', 'w'], 2)
+          const d = getParam(['d', 'h'], 2)
+          drawCube(ctx, { size: [w, h, d], color: '#2563eb' }, currentRotationX, currentRotationY + rotation)
+        }
+        // C. 圆形和扇形
+        else if (active.id === 'circle_2d') {
+          const r = getParam(['r'], 2)
+          const a = getParam(['a'], 360)
+          drawFlatCircle(ctx, r, a, '#8b5cf6', currentRotationX, currentRotationY + rotation)
+        }
+        // D. 立体球体
+        else if (active.id === 'sphere_3d') {
+          const r = getParam(['r'], 2)
+          drawSphere(ctx, { radius: r, color: '#6d28d9' }, currentRotationX, currentRotationY + rotation)
+        }
+        // E. 圆柱
+        else if (active.id === 'cylinder_3d') {
+          const r = getParam(['r'], 2)
+          const h = getParam(['h'], 4)
+          drawCylinder(ctx, { radiusTop: r, radiusBottom: r, height: h, color: '#10b981' }, currentRotationX, currentRotationY + rotation)
+        }
+        // F. 圆锥
+        else if (active.id === 'cone_3d') {
+          const r = getParam(['r'], 2)
+          const h = getParam(['h'], 4)
+          drawCone(ctx, { radius: r, height: h, color: '#059669' }, currentRotationX, currentRotationY + rotation)
+        }
+      }
     } else {
-      drawPyramid(ctx, config, currentRotationX, currentRotationY + rotation)
+      drawCube(ctx, { size: [2.5, 2.5, 2.5], color: '#3b82f6' }, currentRotationX, currentRotationY + rotation)
     }
   } else {
-    drawCube(ctx, { size: 2, color: '#3b82f6' }, currentRotationX, currentRotationY + rotation)
+    drawCube(ctx, { size: [2.5, 2.5, 2.5], color: '#3b82f6' }, currentRotationX, currentRotationY + rotation)
   }
   ctx.draw()
 }
@@ -467,13 +908,12 @@ const drawScene = () => {
 const runAnimate = () => {
   if (!ctx || isLoading.value) return
   if (isAutoRotate.value) {
-    rotation += 0.4
+    rotation += 0.35
     drawScene()
     animationId = setTimeout(runAnimate, 40)
   }
 }
 
-// 触摸事件分发
 const handleTouchStart = (e) => {
   const touch = e.touches[0]
   touchStartX = touch.clientX
@@ -487,8 +927,8 @@ const handleTouchMove = (e) => {
   const deltaX = touch.clientX - touchStartX
   const deltaY = touch.clientY - touchStartY
   
-  currentRotationY += deltaX * 0.6
-  currentRotationX += deltaY * 0.6
+  currentRotationY += deltaX * 0.5
+  currentRotationX += deltaY * 0.5
   
   touchStartX = touch.clientX
   touchStartY = touch.clientY
@@ -501,28 +941,21 @@ const handleTouchEnd = () => {
       isAutoRotate.value = true
       runAnimate()
     }
-  }, 1000)
+  }, 800)
 }
 
-// 交互组件事件响应
 const onSliderChange = (e) => {
   currentSliderValue.value = e.detail.value
   drawScene()
 }
 
-const triggerActionAnimation = () => {
-  isTriggered.value = true
-  uni.showToast({ title: '小球已投入盒子！', icon: 'success' })
+const onSandboxSliderChange = (e, paramName) => {
+  currentParamValues.value[paramName] = e.detail.value
   drawScene()
 }
 
 const selectOption = (key) => {
   selectedAnswer.value = key
-  if (key === trainData.value.interactive_data.correct_answer) {
-    uni.showToast({ title: '回答正确！空间感太棒了', icon: 'success' })
-  } else {
-    uni.showToast({ title: '再想想哦，翻转模型观察一下', icon: 'none' })
-  }
 }
 
 onMounted(async () => {
@@ -530,7 +963,6 @@ onMounted(async () => {
   const scope = instance?.proxy
   await nextTick()
   
-  // 动态测量画布的实际宽高，避免硬编码
   uni.createSelectorQuery()
     .in(scope)
     .select('#threeCanvas')
@@ -565,11 +997,11 @@ watch(
 <style scoped>
 .three-container {
   width: 100%;
-  min-height: 450px;
+  min-height: 480px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: #f7f9fc;
+  background: #f8fafc;
   padding: 12px;
   box-sizing: border-box;
 }
@@ -592,9 +1024,8 @@ watch(
 .three-canvas {
   width: 100%;
   height: 260px;
-  background: #f7f9fc;
+  background: #f8fafc;
   border-radius: 12px;
-  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.02);
 }
 
 .interactive-container {
@@ -602,81 +1033,111 @@ watch(
   margin-top: 12px;
 }
 
-.slider-label {
-  font-size: 13px;
-  color: #475569;
-  margin-bottom: 6px;
-  text-align: center;
-}
-.target-tip { color: #3b82f6; font-weight: bold; }
-
-.button-trigger-zone {
+.sandbox-control-zone {
   display: flex;
-  justify-content: center;
-  margin-bottom: 15px;
+  flex-direction: column;
+  gap: 12px;
 }
-.action-btn {
-  background: #3b82f6;
-  color: white;
-  font-size: 14px;
+
+.shape-tabs {
+  display: flex;
+  flex-wrap: wrap; 
+  gap: 6px;
+  justify-content: space-around;
+  background: #f1f5f9;
+  padding: 6px;
   border-radius: 8px;
-  padding: 0 20px;
 }
 
-.quiz-zone {
+.tab-item {
+  flex: 1 0 30%; 
+  text-align: center;
+  font-size: 11px;
+  padding: 8px 0;
+  border-radius: 6px;
+  color: #64748b;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.tab-item.active {
   background: #fff;
-  padding: 14px;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-  margin-top: 10px;
-}
-
-.question-text {
-  font-size: 14px;
+  color: #3b82f6;
   font-weight: bold;
-  color: #1e293b;
-  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
-.options-list {
+.sliders-list {
+  background: #fff;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.slider-item {
+  margin-bottom: 10px;
+}
+.slider-item:last-child {
+  margin-bottom: 0;
+}
+
+.slider-label {
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 4px;
+}
+.param-value {
+  color: #3b82f6;
+  font-weight: bold;
+  font-size: 13px;
+}
+
+.formula-card {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 12px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-
-.option-item {
-  display: flex;
-  padding: 10px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  align-items: center;
-  transition: all 0.2s ease;
+.formula-title {
+  font-size: 12px;
+  color: #1d4ed8;
+  font-weight: bold;
+}
+.formula-line {
+  border-bottom: 1px dashed #bfdbfe;
+  padding-bottom: 6px;
+}
+.formula-line:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.formula-raw {
+  font-size: 12px;
+  color: #475569;
+}
+.formula-calc {
+  font-size: 13px;
+  font-family: monospace;
+  margin-top: 2px;
+}
+.calc-process {
+  color: #1e40af;
+}
+.calc-result {
+  color: #10b981;
+  font-weight: bold;
 }
 
-.option-key { font-weight: bold; margin-right: 8px; color: #64748b; }
-.option-val { font-size: 13px; color: #334155; }
-
-/* 答案对错状态反馈样式 */
-.option-item.correct {
-  background: #ecfdf5;
-  border-color: #10b981;
-  color: #065f46;
-}
-.option-item.correct .option-key, .option-item.correct .option-val { color: #065f46; }
-
-.option-item.wrong {
-  background: #fef2f2;
-  border-color: #ef4444;
-  color: #991b1b;
-}
-.option-item.wrong .option-key, .option-item.wrong .option-val { color: #991b1b; }
+.target-tip { color: #3b82f6; font-weight: bold; }
 
 .loading-overlay {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(247, 249, 252, 0.95);
+  background: rgba(248, 250, 252, 0.95);
   z-index: 10;
 }
 .loading-text { font-size: 13px; color: #64748b; }

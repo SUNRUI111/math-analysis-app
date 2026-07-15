@@ -282,12 +282,12 @@ watch(currentLeafNodes, (val) => {
 .leaf-card {
   display: flex;
   align-items: center;
-  padding: 10px 14px;
+  padding: 6px 10px;
   background: #fff;
-  border-radius: 12px;
+  border-radius: 10px;
   position: relative;
   z-index: 1;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
   transition: all 0.25s ease;
   flex-shrink: 0;
   border: 2px solid transparent;
@@ -303,13 +303,13 @@ watch(currentLeafNodes, (val) => {
 }
 
 .leaf-icon-wrapper {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 10px;
+  margin-right: 8px;
   transition: all 0.25s ease;
 }
 
@@ -334,7 +334,7 @@ watch(currentLeafNodes, (val) => {
 }
 
 .leaf-icon {
-  font-size: 18px;
+  font-size: 14px;
 }
 
 .leaf-card.green .leaf-icon {
@@ -358,10 +358,10 @@ watch(currentLeafNodes, (val) => {
 }
 
 .leaf-name {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 500;
   color: #334155;
-  max-width: 120px;
+  max-width: 100px;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;

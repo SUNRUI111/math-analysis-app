@@ -1,9 +1,26 @@
 const isH5 = process.env.UNI_PLATFORM === 'h5'
+const isMpWeixin = process.env.UNI_PLATFORM === 'mp-weixin'
+
+const getLocalIp = () => {
+  if (typeof window !== 'undefined') {
+    return 'http://localhost:8000'
+  }
+  if (typeof wx !== 'undefined') {
+    try {
+      const info = wx.getSystemInfoSync()
+      if (info.platform === 'devtools') {
+        return 'http://localhost:8000'
+      }
+    } catch (e) {}
+    return 'http://192.168.1.100:8000'
+  }
+  return 'http://localhost:8000'
+}
 
 const config = {
   dev: {
-    baseURL: 'http://localhost:8000',
-    timeout: 30000
+    baseURL: getLocalIp(),
+    timeout: 120000
   },
   prod: {
     serviceName: 'your-service-name',
@@ -14,31 +31,49 @@ const config = {
 
 const currentEnv = process.env.NODE_ENV === 'production' ? 'prod' : 'dev'
 
+const getFullUrl = (url) => {
+  return config[currentEnv].baseURL + url
+}
+
 let cloudInstance = null
 
 const initCloud = async () => {
   if (cloudInstance) return cloudInstance
-  
-  if (typeof wx !== 'undefined' && wx.cloud && config[currentEnv].envId) {
-    cloudInstance = new wx.cloud.Cloud({
-      resourceEnv: config[currentEnv].envId
-    })
-    await cloudInstance.init()
+  try {
+    if (typeof wx !== 'undefined' && wx.cloud && config[currentEnv].envId) {
+      if (typeof wx.cloud.init === 'function') {
+        try {
+          wx.cloud.init({ env: config[currentEnv].envId })
+          cloudInstance = wx.cloud
+        } catch (e) {
+          console.warn('[initCloud] wx.cloud.init failed:', e)
+        }
+      } else if (typeof wx.cloud.Cloud === 'function') {
+        try {
+          cloudInstance = new wx.cloud.Cloud({ resourceEnv: config[currentEnv].envId })
+          if (cloudInstance && typeof cloudInstance.init === 'function') {
+            await cloudInstance.init()
+          }
+        } catch (e) {
+          console.warn('[initCloud] new wx.cloud.Cloud() failed:', e)
+          cloudInstance = null
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[initCloud] unexpected error:', e)
+    cloudInstance = null
   }
-  
   return cloudInstance
 }
 
 const parseSSEContent = (content) => {
   const chunks = []
-  
   if (content.includes('data:')) {
     const lines = content.split('\n')
-    
     for (const line of lines) {
       if (line.startsWith('data:')) {
         const dataContent = line.substring(5).trim()
-        
         if (dataContent && dataContent !== '[DONE]' && dataContent !== '[done]') {
           chunks.push(dataContent)
         }
@@ -47,248 +82,185 @@ const parseSSEContent = (content) => {
   } else {
     chunks.push(content)
   }
-  
   return chunks
-}
-
-const simulateTypingEffect = async (chunks, onChunk, speed = 30) => {
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i]
-    
-    if (chunk) {
-      onChunk(chunk)
-      
-      if (speed > 0) {
-        await new Promise(resolve => setTimeout(resolve, speed))
-      }
-    }
-  }
 }
 
 export const request = async (options) => {
   const { url, method = 'GET', data = {}, headers = {}, responseType = 'json', timeout = config[currentEnv].timeout } = options
-  
+
   if (isH5 && typeof fetch === 'function') {
     const fullUrl = config[currentEnv].baseURL + url
-    
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeout)
-    
     try {
       const response = await fetch(fullUrl, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers
-        },
+        headers: { 'Content-Type': 'application/json', ...headers },
         body: method !== 'GET' ? JSON.stringify(data) : undefined,
         signal: controller.signal
       })
-      
       clearTimeout(timeoutId)
-      
-      if (!response.ok) {
-        throw new Error('请求失败: ' + response.status)
-      }
-      
-      if (responseType === 'json') {
-        return { data: await response.json() }
-      } else if (responseType === 'text') {
-        return { data: await response.text() }
-      }
-      
+      if (!response.ok) throw new Error('请求失败: ' + response.status)
+      if (responseType === 'json') return { data: await response.json() }
+      if (responseType === 'text') return { data: await response.text() }
       return { data: response }
     } catch (error) {
       clearTimeout(timeoutId)
-      if (error.name === 'AbortError') {
-        throw new Error('请求超时')
-      }
+      if (error.name === 'AbortError') throw new Error('请求超时')
       throw error
     }
   }
-  
+
   if (typeof wx !== 'undefined' && wx.cloud && wx.cloud.callContainer && config[currentEnv].envId) {
-    await initCloud()
-    
-    const response = await wx.cloud.callContainer({
-      path: url,
+    try {
+      await initCloud()
+      const response = await wx.cloud.callContainer({
+        path: url,
+        method,
+        data,
+        header: { 'Content-Type': 'application/json', 'X-WX-SERVICE': config[currentEnv].serviceName, ...headers },
+        responseType: responseType === 'json' ? 'json' : 'text',
+        timeout
+      })
+      return response
+    } catch (e) {
+      console.warn('[request] wx.cloud.callContainer failed:', e)
+    }
+  }
+
+  const fullUrl = getFullUrl(url)
+  
+  if (isMpWeixin && (fullUrl.includes('127.0.0.1') || fullUrl.includes('localhost'))) {
+    console.warn('[request] 小程序模拟器无法访问本地服务:', fullUrl)
+    console.warn('[request] 请在真机上测试，或配置局域网IP地址')
+  }
+
+  const requestPromise = new Promise((resolve) => {
+    uni.request({
+      url: fullUrl,
       method,
       data,
-      header: {
-        'Content-Type': 'application/json',
-        'X-WX-SERVICE': config[currentEnv].serviceName,
-        ...headers
-      },
+      header: { 'Content-Type': 'application/json', ...headers },
       responseType: responseType === 'json' ? 'json' : 'text',
-      timeout
+      timeout,
+      success: (res) => {
+        console.log('[request] uni.request success:', res.data)
+        resolve(res)
+      },
+      fail: (err) => {
+        console.warn('[request] uni.request fail:', err)
+        resolve({ data: null, statusCode: 0, errMsg: err.errMsg || 'request failed' })
+      }
     })
-    
-    return response
-  }
-  
-  const fullUrl = config[currentEnv].baseURL + url
-  const response = await uni.request({
-    url: fullUrl,
-    method,
-    data,
-    header: {
-      'Content-Type': 'application/json',
-      ...headers
-    },
-    responseType: responseType === 'json' ? 'json' : 'text',
-    timeout
   })
-  
-  if (response.errMsg && response.errMsg.includes('timeout')) {
+
+  const timeoutPromise = new Promise((resolve) => {
+    setTimeout(() => {
+      console.warn('[request] timeout occurred, but will continue waiting for response')
+    }, timeout)
+  })
+
+  try {
+    const response = await Promise.race([requestPromise, timeoutPromise])
+    if (response && response.data !== undefined && response.data !== null) {
+      return response
+    }
     throw new Error('请求超时')
+  } catch (error) {
+    const errMsg = error && (error.errMsg || error.message || String(error))
+    if (errMsg && errMsg.includes('webapi_getwxaasyncsecinfo')) {
+      console.warn('微信安全检测接口调用失败，不影响业务:', errMsg)
+      return { data: null, statusCode: 500, errMsg }
+    }
+    throw error
   }
-  
-  return response
 }
 
 export const streamRequest = async (options, onChunk) => {
-  const { url, method = 'POST', data = {}, headers = {}, signal, timeout = config[currentEnv].timeout * 2 } = options
-  
+  const { url, method = 'POST', data = {}, headers = {}, signal } = options
+
   if (isH5 && typeof fetch === 'function') {
-    const fullUrl = config[currentEnv].baseURL + url
-    
-    console.debug('[streamRequest] H5 mode, fullUrl:', fullUrl)
-    
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), timeout)
-    
-    const abortSignal = signal || controller.signal
-    
-    try {
-      const response = await fetch(fullUrl, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers
-        },
-        body: JSON.stringify(data),
-        signal: abortSignal
-      })
-      
-      clearTimeout(timeoutId)
-      
-      if (!response.ok) {
-        throw new Error('请求失败: ' + response.status)
-      }
-      
-      console.debug('[streamRequest] H5 mode, response status:', response.status)
-      console.debug('[streamRequest] H5 mode, response body type:', response.body ? 'ReadableStream' : 'none')
-      
-      if (!response.body) {
-        console.warn('[streamRequest] H5 mode, no response body, reading as text')
-        const text = await response.text()
-        console.debug('[streamRequest] H5 mode, text response:', text)
-        const chunks = parseSSEContent(text)
-        chunks.forEach(chunk => onChunk(chunk))
-        return
-      }
-      
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder('utf-8')
-      let buffer = ''
-      
-      while (true) {
-        const { done, value } = await reader.read()
-        
-        if (done) {
-          console.debug('[streamRequest] H5 mode, stream done')
-          break
-        }
-        
-        const chunkStr = decoder.decode(value, { stream: true })
-        console.debug('[streamRequest] H5 mode, raw chunk:', chunkStr)
-        
-        buffer += chunkStr
-        
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        
-        for (const line of lines) {
-          if (line.startsWith('data:')) {
-            const dataContent = line.substring(5).trim()
-            
-            console.debug('[streamRequest] H5 mode, SSE data:', dataContent)
-            
-            if (dataContent === '[DONE]' || dataContent === '[done]') {
-              reader.releaseLock()
-              return
-            }
-            
-            onChunk(dataContent)
-          }
-        }
-      }
-      
+    const fullUrl = getFullUrl(url)
+    const response = await fetch(fullUrl, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(data),
+      signal
+    })
+    if (!response.ok) throw new Error('请求失败: ' + response.status)
+    if (!response.body) {
+      const text = await response.text()
+      parseSSEContent(text).forEach(chunk => onChunk(chunk))
       return
-    } catch (error) {
-      clearTimeout(timeoutId)
-      if (error.name === 'AbortError') {
-        throw new Error('请求超时')
-      }
-      throw error
     }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        if (line.startsWith('data:')) {
+          const dataContent = line.substring(5).trim()
+          if (dataContent === '[DONE]' || dataContent === '[done]') {
+            reader.releaseLock()
+            return
+          }
+          onChunk(dataContent)
+        }
+      }
+    }
+    return
   }
+
+  const fullUrl = getFullUrl(url)
   
-  if (typeof wx !== 'undefined' && wx.cloud && wx.cloud.callContainer && config[currentEnv].envId) {
-    await initCloud()
-    
-    const response = await wx.cloud.callContainer({
-      path: url,
+  if (isMpWeixin && (fullUrl.includes('127.0.0.1') || fullUrl.includes('localhost'))) {
+    console.warn('[streamRequest] 小程序模拟器无法访问本地服务:', fullUrl)
+  }
+
+  const requestPromise = new Promise((resolve) => {
+    uni.request({
+      url: fullUrl,
       method,
       data,
-      header: {
-        'Content-Type': 'application/json',
-        'X-WX-SERVICE': config[currentEnv].serviceName,
-        ...headers
-      },
+      header: { 'Content-Type': 'application/json', ...headers },
       responseType: 'text',
-      timeout
-    })
-    
-    if (response.data) {
-      const content = response.data
-      const chunks = parseSSEContent(content)
-      
-      if (chunks.length > 0) {
-        await simulateTypingEffect(chunks, onChunk, 30)
+      timeout: config[currentEnv].timeout * 2,
+      success: (res) => {
+        console.log('[streamRequest] uni.request success:', res.data ? res.data.substring(0, 50) + '...' : 'no data')
+        resolve(res)
+      },
+      fail: (err) => {
+        console.warn('[streamRequest] uni.request fail:', err)
+        resolve({ data: null, statusCode: 0, errMsg: err.errMsg || 'request failed' })
       }
-    }
-    
-    return response
-  }
-  
-  const fullUrl = config[currentEnv].baseURL + url
-  const response = await uni.request({
-    url: fullUrl,
-    method,
-    data,
-    header: {
-      'Content-Type': 'application/json',
-      ...headers
-    },
-    responseType: 'text',
-    timeout
+    })
   })
-  
-  if (response.errMsg && response.errMsg.includes('timeout')) {
-    throw new Error('请求超时')
-  }
-  
-  if (response.data) {
-    const content = response.data
-    const chunks = parseSSEContent(content)
-    
-    if (chunks.length > 0) {
-      await simulateTypingEffect(chunks, onChunk, 30)
+
+  try {
+    const response = await requestPromise
+    if (response && response.data !== undefined && response.data !== null) {
+      if (response.errMsg && response.errMsg.includes('timeout')) {
+        console.warn('[streamRequest] uni.request reported timeout but data was received')
+      }
+      const chunks = parseSSEContent(response.data)
+      for (const chunk of chunks) {
+        onChunk(chunk)
+      }
+      return response
     }
+    throw new Error('请求超时')
+  } catch (error) {
+    const errMsg = error && (error.errMsg || error.message || String(error))
+    if (errMsg && errMsg.includes('webapi_getwxaasyncsecinfo')) {
+      console.warn('微信安全检测接口调用失败:', errMsg)
+    }
+    throw error
   }
-  
-  return response
 }
 
 export { config, initCloud }

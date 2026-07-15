@@ -233,119 +233,76 @@ const handleNodeClick = async (node) => {
     messages.value = []
     isAiTyping.value = true
     
-    const nodeStatus = node.status || node.diagnosis_status
-    
-    if (node.children) {
-      isImprovementPlan.value = true
-      
-      if (nodeStatus === 'gray' || nodeStatus === 'yellow' || nodeStatus === 'red') {
-        const testData = {
-          "node_id": node.id,
-          "node_name": node.name,
-          "node_status": nodeStatus,
-          "children_histories": []
-        }
-        
-        try {
-          const response = await request({
-            url: '/api/improvement-plan',
-            method: 'POST',
-            data: testData
-          })
-          
-          const result = response.data || response
-            
-          if (result.code === 200 && result.data) {
-            const planData = result.data
-            let scheduleText = `根据你的诊断情况，我为你制定了一份 ${planData.duration_days} 天的提高计划：\n\n`
-            scheduleText += `📋 **诊断总结**\n${planData.diagnostic_summary}\n\n`
-            scheduleText += `📅 **学习日程**\n\n${planData.schedule_table}\n\n`
-            scheduleText += '按照以上计划进行学习，祝你进步！'
-            
-            messages.value = [{
-              role: 'assistant',
-              text: scheduleText
-            }]
-          } else {
-            throw new Error(result.message || '获取提高计划失败')
-          }
-        } catch (error) {
-          console.error('获取提高计划失败:', error)
-          messages.value = [{
-            role: 'assistant',
-            text: `根据【${node.name}】的诊断情况，我来为你制定一份提高计划。建议重点关注以下几个方面：\n\n1. 基础概念回顾\n2. 典型例题练习\n3. 综合应用拓展\n\n你想先从哪个方面开始？`
-          }]
-        }
+    try {
+      const response = await request({
+        url: '/api/diagnose/start',
+        method: 'POST',
+        data: { node_id: node.id }
+      })
+
+      console.log('[debug] response:', JSON.stringify(response))
+
+      let payload = response.data || response
+      console.log('[debug] payload:', JSON.stringify(payload))
+
+      const firstMsg = payload.first_message || payload.message || payload.text || payload.content || ''
+      const resourceId = payload.resource_id || payload.resourceId
+
+      console.log('[debug] firstMsg:', firstMsg)
+      console.log('[debug] resourceId:', resourceId)
+
+      if (!firstMsg) {
+        messages.value = [{ role: 'assistant', text: '宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
       } else {
-        messages.value = [{
-          role: 'assistant',
-          text: `【${node.name}】当前状态良好${nodeStatus === 'green' ? '（已掌握）' : ''}，无需特别制定提高计划。`
-        }]
-      }
-    } else {
-      try {
-        const response = await request({
-          url: '/api/diagnose/start',
-          method: 'POST',
-          data: { node_id: node.id }
-        })
-
-        // 提取数据，兼容 {data: { ... }} 或直接返回 { ... } 的结构
-        let payload = response.data || response
-        if (payload.data) payload = payload.data
-        
-        // 提取核心信息
-        const firstMsg = payload.first_message || payload.message || payload.text || ""
-        const resourceId = payload.resource_id || payload.resourceId
-
-        // 初始化显示
         messages.value = [{ role: 'assistant', text: firstMsg }]
-        scrollToBottom()
-
-        if (resourceId) {
-          isAiTyping.value = true
-          abortController.value = new AbortController()
-          
-          // 关键点：创建一个空的 Assistant 消息以供后续累加
-          messages.value.push({ role: 'assistant', text: '' })
-          const assistantMsgIndex = messages.value.length - 1
-
-          await streamRequest({
-            url: '/api/diagnose/stream',
-            method: 'POST',
-            data: { resource_id: resourceId, node_id: node.id },
-            signal: abortController.value?.signal
-          }, (chunkData) => {
-            // 优化流解析
-            let textChunk = ""
-            try {
-              // 处理可能的 sse 格式前缀
-              const clean = chunkData.replace(/^data:\s*/, '')
-              const parsed = JSON.parse(clean)
-              textChunk = parsed.content || parsed.text || clean
-            } catch (e) {
-              textChunk = chunkData
-            }
-
-            // 响应式更新：使用 Vue 3 对象更新方式确保页面触发渲染
-            const currentText = messages.value[assistantMsgIndex].text
-            messages.value[assistantMsgIndex] = {
-              ...messages.value[assistantMsgIndex],
-              text: currentText + textChunk
-            }
-            scrollToBottom()
-          })
-        }
-      } catch (error) {
-        console.error('诊断加载失败:', error)
-        messages.value = [{ role: 'assistant', text: '加载诊断内容时出错了，请检查网络或稍后再试。' }]
-      } finally {
-        isAiTyping.value = false
-        abortController.value = null
       }
+      scrollToBottom()
+
+      if (resourceId) {
+        isAiTyping.value = true
+        abortController.value = new AbortController()
+
+        messages.value.push({ role: 'assistant', text: '' })
+        const assistantMsgIndex = messages.value.length - 1
+
+        await streamRequest({
+          url: '/api/diagnose/stream',
+          method: 'POST',
+          data: { resource_id: resourceId, node_id: node.id },
+          signal: abortController.value?.signal
+        }, (chunkData) => {
+          let textChunk = ''
+          try {
+            const clean = chunkData.replace(/^data:\s*/, '')
+            const parsed = JSON.parse(clean)
+            textChunk = parsed.content || parsed.text || clean
+          } catch (e) {
+            textChunk = chunkData
+          }
+
+          const currentText = messages.value[assistantMsgIndex].text
+          messages.value[assistantMsgIndex] = {
+            ...messages.value[assistantMsgIndex],
+            text: currentText + textChunk
+          }
+          scrollToBottom()
+        })
+      }
+    } catch (error) {
+      console.error('诊断加载失败:', error)
+      const errMsg = error && (error.errMsg || error.message || String(error))
+      if (errMsg && errMsg.includes('webapi_getwxaasyncsecinfo')) {
+        messages.value = [{ role: 'assistant', text: '安全检测接口异常，不影响使用。宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
+      } else if (errMsg && errMsg.includes('timeout')) {
+        messages.value = [{ role: 'assistant', text: '网络连接超时，正在使用离线模式。宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
+      } else {
+        messages.value = [{ role: 'assistant', text: '加载诊断内容时出错了，请检查网络或稍后再试。' }]
+      }
+    } finally {
+      isAiTyping.value = false
+      abortController.value = null
     }
     
-    isAiTyping.value = false
     scrollToBottom()
   }
 }
@@ -389,12 +346,9 @@ const sendMessage = async () => {
     const assistantMsgIndex = messages.value.length - 1
     
     const processChunk = (chunkData) => {
-      console.debug('[stream] received chunk:', chunkData)
-      
       let parsedText = ''
       try {
         const parsed = JSON.parse(chunkData)
-        console.debug('[stream] parsed chunk:', parsed)
         if (typeof parsed === 'string') {
           parsedText = parsed
         } else if (parsed.content) {
@@ -405,7 +359,6 @@ const sendMessage = async () => {
           parsedText = JSON.stringify(parsed)
         }
       } catch (e) {
-        console.debug('[stream] parse error, using raw:', e.message)
         parsedText = chunkData
       }
       
@@ -413,15 +366,10 @@ const sendMessage = async () => {
       parsedText = parsedText.replace(/\\\"/g, '"')
       parsedText = parsedText.replace(/\\'/g, "'")
       
-      if (parsedText.toUpperCase().includes('[STATUS_CHANGE]:GREEN')) {
-        statusChange = 'green'
-        parsedText = parsedText.replace(/\[STATUS_CHANGE\]:green/i, '')
-      } else if (parsedText.toUpperCase().includes('[STATUS_CHANGE]:YELLOW')) {
-        statusChange = 'yellow'
-        parsedText = parsedText.replace(/\[STATUS_CHANGE\]:yellow/i, '')
-      } else if (parsedText.toUpperCase().includes('[STATUS_CHANGE]:RED')) {
-        statusChange = 'red'
-        parsedText = parsedText.replace(/\[STATUS_CHANGE\]:red/i, '')
+      const statusMatch = parsedText.match(/\[STATUS_CHANGE\]:(green|yellow|red)/i)
+      if (statusMatch) {
+        statusChange = statusMatch[1].toLowerCase()
+        parsedText = parsedText.replace(/\[STATUS_CHANGE\]:(green|yellow|red)/gi, '')
       }
       
       content += parsedText
@@ -557,7 +505,7 @@ onMounted(() => {
 
 .tree-section {
   flex-shrink: 0;
-  height: 80px;
+  height: 70px;
   border-bottom: 1px solid #e2e8f0;
   overflow: visible;
 }

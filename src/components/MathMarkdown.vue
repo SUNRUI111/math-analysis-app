@@ -110,7 +110,7 @@ const getColorClass = (color) => {
 <style>
 .math-markdown {
   line-height: 1.8;
-  font-size: 15px;
+  font-size: 14px;
   color: #333;
 }
 

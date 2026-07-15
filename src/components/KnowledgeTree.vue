@@ -1,41 +1,56 @@
 <template>
   <view class="tree-container">
-    <scroll-view class="middle-nodes-scroll" scroll-x :show-scrollbar="false">
-      <view class="middle-nodes">
-        <view 
-          v-for="node in middleNodes" 
-          :key="node.id"
-          class="middle-node"
-          :class="{ active: selectedMiddleNode?.id === node.id }"
-          @click="selectMiddleNode(node)"
-        >
-          <view class="node-indicator" :class="getNodeStatus(node)"></view>
-          <text class="node-name">{{ node.name }}</text>
+    <scroll-view class="breadcrumb-scroll" scroll-x :show-scrollbar="false">
+      <view class="breadcrumb-container">
+        <view class="branch-dropdown" :class="{ active: isDropdownOpen }" @click.stop="toggleDropdown">
+          <view class="dropdown-trigger">
+            <text class="dropdown-icon">📚</text>
+            <text class="dropdown-label">{{ selectedMiddleNode?.name || '选择知识点' }}</text>
+            <text class="dropdown-arrow">▼</text>
+          </view>
         </view>
+
+        <view v-if="currentLeafNodes.length > 0" class="connector-wrapper">
+          <view class="connector-dashed"></view>
+          <view class="connector-dot"></view>
+        </view>
+
+        <template v-for="(leaf, index) in currentLeafNodes" :key="leaf.id">
+          <view 
+            class="leaf-card"
+            :class="[getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
+            @click.stop="handleLeafClick(leaf)"
+          >
+            <view class="leaf-icon-wrapper">
+              <text class="leaf-icon">{{ getLeafIcon(leaf) }}</text>
+            </view>
+            <text class="leaf-name">{{ leaf.name }}</text>
+          </view>
+          <view v-if="index < currentLeafNodes.length - 1" class="connector-wrapper">
+            <view class="connector-dashed"></view>
+            <view class="connector-dot"></view>
+          </view>
+        </template>
       </view>
     </scroll-view>
 
-    <view class="leaf-section">
-      <scroll-view class="puzzle-container" scroll-x :show-scrollbar="false">
-        <view class="puzzle-wrapper">
-          <view 
-            v-for="(leaf, index) in currentLeafNodes" 
-            :key="leaf.id"
-            class="puzzle-piece"
-            :class="[getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
-            @click="handleLeafClick(leaf)"
-          >
-            <view class="leaf-content">
-              <text class="star-icon">★</text>
-              <text class="piece-name" number-of-lines="1">{{ leaf.name }}</text>
-            </view>
-          </view>
+    <view v-if="isDropdownOpen" class="dropdown-overlay" @click="closeDropdown">
+      <view class="dropdown-menu" @click.stop>
+        <view 
+          v-for="node in middleNodes" 
+          :key="node.id"
+          class="dropdown-item"
+          :class="{ active: selectedMiddleNode?.id === node.id }"
+          @click="selectMiddleNode(node)"
+        >
+          <view class="item-indicator" :class="getNodeStatus(node)"></view>
+          <text class="item-name">{{ node.name }}</text>
         </view>
-      </scroll-view>
-      
-      <view v-if="!currentLeafNodes || currentLeafNodes.length === 0" class="empty-leaf">
-        <text>暂无知识点</text>
       </view>
+    </view>
+
+    <view v-if="!currentLeafNodes || currentLeafNodes.length === 0" class="empty-leaf">
+      <text>暂无知识点</text>
     </view>
   </view>
 </template>
@@ -57,6 +72,7 @@ const props = defineProps({
 const emit = defineEmits(['node-click'])
 
 const selectedMiddleNode = ref(null)
+const isDropdownOpen = ref(false)
 
 const middleNodes = computed(() => {
   const t = props.treeData
@@ -74,13 +90,6 @@ const currentLeafNodes = computed(() => {
   if (Array.isArray(node)) return node
   return []
 })
-
-const statusMap = {
-  green: '已掌握',
-  yellow: '概念模糊',
-  red: '明确漏洞',
-  gray: '未检测'
-}
 
 const getNodeStatus = (node) => {
   if (node.status) return node.status
@@ -107,25 +116,25 @@ const getNodeStatus = (node) => {
   return 'gray'
 }
 
-const getStatusText = (node) => {
-  const status = getNodeStatus(node)
-  return statusMap[status] || '未检测'
-}
-
-const getPuzzleShape = (index) => {
-  const total = currentLeafNodes.value.length
-  if (total === 1) return 'single'
-  if (total === 2) {
-    return index === 0 ? 'left' : 'right'
-  }
-  if (total === 3) {
-    return index === 0 ? 'left' : (index === 1 ? 'middle' : 'right')
-  }
-  return 'single'
+const getLeafIcon = (leaf) => {
+  const status = getNodeStatus(leaf)
+  if (status === 'green') return '★'
+  if (status === 'yellow') return '◐'
+  if (status === 'red') return '◉'
+  return '☆'
 }
 
 const selectMiddleNode = (node) => {
   selectedMiddleNode.value = node
+  isDropdownOpen.value = false
+}
+
+const toggleDropdown = () => {
+  isDropdownOpen.value = !isDropdownOpen.value
+}
+
+const closeDropdown = () => {
+  isDropdownOpen.value = false
 }
 
 const handleLeafClick = (leaf) => {
@@ -155,189 +164,242 @@ watch(currentLeafNodes, (val) => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #fdfbf7 0%, #f5f7fa 100%);
+  background: #f8fafc;
+  position: relative;
 }
 
-.middle-nodes-scroll {
-  flex-shrink: 0;
+.breadcrumb-scroll {
+  flex: 1;
   white-space: nowrap;
-  background: #ffffff;
-  padding: 12px 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
-.middle-nodes {
+.breadcrumb-container {
   display: inline-flex;
-  padding: 0 15px;
-  gap: 10px;
+  align-items: center;
+  padding: 12px 15px;
+  gap: 0;
 }
 
-.middle-node {
+.branch-dropdown {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.dropdown-trigger {
   display: flex;
   align-items: center;
-  padding: 8px 16px;
-  background: #f8fafc;
-  border-radius: 20px;
-  border: 2px solid transparent;
-  transition: all 0.3s ease;
-  flex-shrink: 0;
+  padding: 10px 16px;
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  border-radius: 12px;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
 }
 
-.middle-node.active {
-  background: #ffffff;
-  border-color: #4a90e2;
-  box-shadow: 0 4px 12px rgba(74, 144, 226, 0.2);
+.dropdown-icon {
+  font-size: 16px;
+  margin-right: 8px;
 }
 
-.node-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-}
-
-.node-indicator.green { background: #2ecc71; }
-.node-indicator.yellow { background: #f1c40f; }
-.node-indicator.red { background: #e74c3c; }
-.node-indicator.gray { background: #999999; }
-
-.node-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: #334155;
-}
-
-.middle-node.active .node-name {
-  color: #4a90e2;
+.dropdown-label {
+  flex: 1;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.leaf-section {
-  flex-shrink: 0;
-  height: 64px;
-  padding: 6px 0;
-  overflow: hidden;
+.dropdown-arrow {
+  font-size: 12px;
+  opacity: 0.8;
+  transition: transform 0.2s ease;
+}
+
+.branch-dropdown.active .dropdown-arrow {
+  transform: rotate(180deg);
+}
+
+.dropdown-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
-  align-items: center;
 }
 
-.puzzle-container {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.dropdown-menu {
+  position: absolute;
+  top: 120px;
+  left: 15px;
+  right: 15px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  z-index: 1001;
+  overflow: hidden;
+  max-height: 240px;
+  overflow-y: auto;
 }
 
-.puzzle-wrapper {
+.dropdown-item {
   display: flex;
-  height: 100%;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
+  padding: 12px 16px;
+  transition: background 0.2s ease;
 }
 
-.puzzle-piece {
-  flex-shrink: 0;
-  height: 48px;
-  width: 100px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease;
-  cursor: pointer;
-  position: relative;
-  background: transparent;
-  box-shadow: none;
-  margin: 0;
+.dropdown-item:active {
+  background: #f1f5f9;
+}
+
+.dropdown-item.active {
+  background: #eff6ff;
+}
+
+.item-indicator {
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
+  margin-right: 10px;
 }
 
-.puzzle-piece:active {
-  transform: scale(0.95);
+.item-indicator.green { background: #2ecc71; }
+.item-indicator.yellow { background: #f1c40f; }
+.item-indicator.red { background: #e74c3c; }
+.item-indicator.gray { background: #94a3b8; }
+
+.item-name {
+  font-size: 14px;
+  color: #334155;
+  font-weight: 500;
 }
 
-/* no parent scaling on select; star itself handles selection */
-
-.star-icon {
-  font-size: 24px;
-  line-height: 1;
-  transition: transform 0.18s ease, text-shadow 0.18s ease;
-  /* subtle ambient halo */
-  text-shadow: 0 0 6px rgba(0,0,0,0.06);
-}
-
-/* status colors applied to star directly */
-.puzzle-piece.green .star-icon { color: #2ecc71; }
-.puzzle-piece.yellow .star-icon { color: #f1c40f; }
-.puzzle-piece.red .star-icon { color: #e74c3c; }
-.puzzle-piece.gray .star-icon { color: #999999; }
-
-.puzzle-piece.selected { transform: none; }
-.puzzle-piece.selected .star-icon {
-  transform: scale(1.18);
-}
-
-/* default selected (not-yet-done) uses blue halo and blue text */
-.puzzle-piece.selected .star-icon {
-  text-shadow:
-    0 0 6px rgba(74,144,226,0.9),
-    0 0 12px rgba(74,144,226,0.6),
-    0 0 20px rgba(74,144,226,0.35);
-  color: #4a90e2;
-}
-.puzzle-piece.selected .piece-name {
-  color: #4a90e2;
+.dropdown-item.active .item-name {
+  color: #3b82f6;
   font-weight: 600;
 }
 
-/* when a completed leaf (status color) is selected, use same-color halo + text */
-.puzzle-piece.green.selected .star-icon {
-  /* green halo */
-  text-shadow:
-    0 0 6px rgba(46,204,113,0.95),
-    0 0 12px rgba(46,204,113,0.6),
-    0 0 20px rgba(46,204,113,0.35);
+.leaf-card {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  background: #fff;
+  border-radius: 12px;
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+  border: 2px solid transparent;
+}
+
+.leaf-card:active {
+  transform: scale(0.96);
+}
+
+.leaf-card.selected {
+  border-color: #3b82f6;
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.25);
+}
+
+.leaf-icon-wrapper {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 10px;
+  transition: all 0.25s ease;
+}
+
+.leaf-card.green .leaf-icon-wrapper {
+  background: rgba(46, 204, 113, 0.15);
+}
+
+.leaf-card.yellow .leaf-icon-wrapper {
+  background: rgba(241, 196, 15, 0.15);
+}
+
+.leaf-card.red .leaf-icon-wrapper {
+  background: rgba(231, 76, 60, 0.15);
+}
+
+.leaf-card.gray .leaf-icon-wrapper {
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.leaf-card.selected .leaf-icon-wrapper {
+  background: rgba(59, 130, 246, 0.15);
+}
+
+.leaf-icon {
+  font-size: 18px;
+}
+
+.leaf-card.green .leaf-icon {
   color: #2ecc71;
 }
-.puzzle-piece.green.selected .piece-name { color: #2ecc71; font-weight: 600; }
 
-.puzzle-piece.yellow.selected .star-icon {
-  /* yellow halo */
-  text-shadow:
-    0 0 6px rgba(241,196,15,0.95),
-    0 0 12px rgba(241,196,15,0.6),
-    0 0 20px rgba(241,196,15,0.35);
+.leaf-card.yellow .leaf-icon {
   color: #f1c40f;
 }
-.puzzle-piece.yellow.selected .piece-name { color: #f1c40f; font-weight: 600; }
 
-.puzzle-piece.red.selected .star-icon {
-  /* red halo */
-  text-shadow:
-    0 0 6px rgba(231,76,60,0.95),
-    0 0 12px rgba(231,76,60,0.6),
-    0 0 20px rgba(231,76,60,0.35);
+.leaf-card.red .leaf-icon {
   color: #e74c3c;
 }
-.puzzle-piece.red.selected .piece-name { color: #e74c3c; font-weight: 600; }
 
-.leaf-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.leaf-card.gray .leaf-icon {
+  color: #94a3b8;
 }
 
-.piece-name {
-  font-size: 11px;
+.leaf-card.selected .leaf-icon {
+  color: #3b82f6;
+}
+
+.leaf-name {
+  font-size: 14px;
+  font-weight: 500;
   color: #334155;
-  margin-top: 4px;
-  max-width: 90px;
+  max-width: 120px;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
 }
 
-/* removed old puzzle-piece shape styles; leaves are star-only now */
+.leaf-card.selected .leaf-name {
+  color: #3b82f6;
+  font-weight: 600;
+}
+
+.connector-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.connector-dashed {
+  width: 24px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, #cbd5e1 0, #cbd5e1 4px, transparent 4px, transparent 8px);
+}
+
+.connector-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  margin: 0 4px;
+}
+
+.empty-leaf {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 14px;
+}
 </style>

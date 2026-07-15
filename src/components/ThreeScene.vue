@@ -75,10 +75,10 @@
 
       <!-- 2. 复合图形问答模式控制区 (3d_interactive_quiz) -->
       <view v-else-if="trainData.resource_type === '3d_interactive_quiz' || trainData.quiz_data" class="quiz-zone">
-        <view class="question-text">{{ currentQuestion?.quiz_data?.question_text }}</view>
+        <view class="question-text">{{ currentQuestion.question_text }}</view>
         <view class="options-list">
           <view 
-            v-for="item in currentQuestion?.quiz_data?.options"
+            v-for="item in currentQuestion?.options"
             :key="item.key"
             :class="['option-item', selectedAnswer === item.key ? (item.key === currentQuestion?.quiz_data?.correct_answer ? 'correct' : 'wrong') : '']"
             @tap="selectOption(item.key)"
@@ -155,9 +155,13 @@ let fetchTimer = null
 
 const currentQuestionIndex = ref(0)
 const currentQuestion = computed(() => {
-  if (!trainData.value?.questions) return trainData.value?.quiz_data
-  return trainData.value.questions[currentQuestionIndex.value]
-})
+  // 增加对 quiz_data 的显式检查
+  if (trainData.value?.quiz_data) return trainData.value.quiz_data;
+  if (trainData.value?.questions && trainData.value.questions.length > 0) {
+    return trainData.value.questions[currentQuestionIndex.value];
+  }
+  return null;
+});
   
 // 沙盒图形切分计算
 const splitShapes = computed(() => {
@@ -291,12 +295,12 @@ const fetchTrainData = async () => {
       const response = await uni.request({
         url: 'http://localhost:8000/api/train/start',
         method: 'POST',
-        timeout: 5000,
+        timeout: 30000,
         data: {
           parent_node_id: parentNodeId,
           leaf_node_id: props.currentNode.id,
           leaf_node_name: props.currentNode.name,
-          resource_id: props.currentNode.resource_id 
+          resource_id: props.currentNode.resource_id
         },
         header: { 'Content-Type': 'application/json' }
       })
@@ -522,11 +526,20 @@ const drawScene = () => {
       }
       ctx.setFillStyle('#3b82f6'); ctx.fillRect(60 + (k/n)*lineLen - 5, 130, 10, 20)
     } else if (props.currentNode?.resource_id === 'RES_NUM_RATIO_BALANCE') {
+      // 1. 绘制笛卡尔坐标系背景
+      ctx.setStrokeStyle('#e2e8f0'); ctx.setLineWidth(1);
+      ctx.beginPath();
+      ctx.moveTo(canvasWidth.value/2, 0); ctx.lineTo(canvasWidth.value/2, canvasHeight.value); // Y轴
+      ctx.moveTo(0, canvasHeight.value/2); ctx.lineTo(canvasWidth.value, canvasHeight.value/2); // X轴
+      ctx.stroke();
+
+      // 2. 绘制线性方程 y = kx + b
       const k = Number(currentParamValues.value['k'] || 1)
       const b = Number(currentParamValues.value['b'] || 0)
       ctx.setStrokeStyle('#ef4444'); ctx.setLineWidth(3)
       ctx.beginPath()
       const startX = -100, endX = 100
+      // 注意：Canvas 坐标系 Y 轴向下，所以方程运算需反转
       ctx.moveTo(canvasWidth.value/2 + startX, canvasHeight.value/2 - (k * startX + b * 20))
       ctx.lineTo(canvasWidth.value/2 + endX, canvasHeight.value/2 - (k * endX + b * 20))
       ctx.stroke()
@@ -554,8 +567,20 @@ const drawScene = () => {
       comps.forEach(comp => {
         const pos = comp.position || [0, 0, 0]
         const col = comp.color || '#ef4444'
+
+        // 如果是流水问题 (自定义逻辑)
+        if (props.currentNode?.resource_id === 'RES_APP_WATER_FLOW') {
+          if (comp.type === 'cylinder') {
+            // 这里根据 label 或 index 强行修正旋转
+            // 进水管 (假设是第一个圆柱) 旋转90度
+            const rotationOffset = (comp.label === '进水管' || comp.label === '出水管') ? 90 : 0;
+            drawCylinderInstance(ctx, comp.size[0], comp.size[2], pos, col, 
+                                currentRotationX, currentRotationY + rotation + rotationOffset);
+            return
+          }
+        }
         if (comp.type === 'box') drawCubeInstance(ctx, comp.size || [2,2,2], pos, col, currentRotationX, currentRotationY + rotation)
-        else if (comp.type === 'cylinder') drawCylinderInstance(ctx, comp.size?.[0] || 1, comp.size?.[2] || 3, pos, col, currentRotationX, currentRotationY + rotation)
+        //else if (comp.type === 'cylinder') drawCylinderInstance(ctx, comp.size?.[0] || 1, comp.size?.[2] || 3, pos, col, currentRotationX, currentRotationY + rotation)
         else if (comp.type === 'sphere') drawSphereInstance(ctx, comp.size?.[0] || 1, pos, col, currentRotationX, currentRotationY + rotation)
         else if (comp.type === 'cone') drawConeInstance(ctx, comp.size?.[0] || 1, comp.size?.[1] || 3, pos, col, currentRotationX, currentRotationY + rotation)
       })

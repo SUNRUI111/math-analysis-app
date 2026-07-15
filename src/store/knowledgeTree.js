@@ -6,6 +6,59 @@ const state = reactive({
   diagnosisHistory: {}
 })
 
+const KNOWLEDGE_TREE_DATA = {
+  "id": "root_knowledge",
+  "name": "小学数学知识图谱",
+  "type": "root",
+  "children": [
+    {
+      "id": "branch_algebra",
+      "name": "代数基础",
+      "status": "",
+      "children": [
+        { "id": "leaf_fraction", "name": "分数与百分数", "status": "green" },
+        { "id": "leaf_ratio", "name": "比与比例", "status": "yellow" }
+      ]
+    },
+    {
+      "id": "branch_geometry",
+      "name": "几何空间",
+      "status": "",
+      "children": [
+        { "id": "leaf_shapes", "name": "平面图形", "status": "red" },
+        { "id": "leaf_solids", "name": "立体图形", "status": "gray" }
+      ]
+    },
+    {
+      "id": "branch_applications",
+      "name": "应用题",
+      "status": "",
+      "children": [
+        { "id": "leaf_problems", "name": "行程问题", "status": "green" },
+        { "id": "leaf_work", "name": "工程问题", "status": "yellow" }
+      ]
+    },
+    {
+      "id": "branch_logic",
+      "name": "逻辑推理",
+      "status": "",
+      "children": [
+        { "id": "leaf_reasoning", "name": "归纳推理", "status": "gray" },
+        { "id": "leaf_deduction", "name": "演绎推理", "status": "red" }
+      ]
+    },
+    {
+      "id": "branch_statistics",
+      "name": "统计概率",
+      "status": "",
+      "children": [
+        { "id": "leaf_charts", "name": "统计图", "status": "green" },
+        { "id": "leaf_probability", "name": "可能性", "status": "gray" }
+      ]
+    }
+  ]
+}
+
 const TRAIN_TREE_DATA = {
   "id": "root_training_mind",
   "name": "数学实操训练图谱",
@@ -86,7 +139,8 @@ async function fetchTree() {
     }
   } catch (error) {
     console.error('获取后端知识树失败:', error)
-    state.treeData = null
+    console.debug('[knowledgeTree] 使用后备知识树数据')
+    state.treeData = KNOWLEDGE_TREE_DATA
   }
 }
 

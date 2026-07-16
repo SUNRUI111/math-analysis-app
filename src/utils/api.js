@@ -8,7 +8,8 @@ const config = {
     timeout: 120000
   },
   prod: {
-    baseURL: 'https://your-production-api.com',
+    baseURL: '',
+    useCloud: true,
     serviceName: 'django-x4nw',
     envId: 'prod-d4g5dgxime6e394c8',
     timeout: 60000
@@ -79,9 +80,14 @@ const parseSSEContent = (content) => {
 
 export const request = async (options) => {
   const { url, method = 'GET', data = {}, headers = {}, timeout = config[currentEnv].timeout } = options
+  const env = config[currentEnv]
 
-  // 1. 生产环境小程序：强制走云托管
-  if (isMpWeixin && currentEnv === 'prod') {
+  if (!env.baseURL && !env.useCloud) {
+    console.error('[request] 错误：当前环境未配置 baseURL，且未启用云托管')
+    return { data: null, statusCode: 500, errMsg: 'API配置错误：未配置服务地址' }
+  }
+
+  if (isMpWeixin && currentEnv === 'prod' && env.useCloud && env.envId) {
     try {
       await initCloud()
       const response = await wx.cloud.callContainer({
@@ -90,7 +96,7 @@ export const request = async (options) => {
         data: data,
         header: { 
           'Content-Type': 'application/json', 
-          'X-WX-SERVICE': config.prod.serviceName, 
+          'X-WX-SERVICE': env.serviceName, 
           ...headers 
         },
         timeout: timeout
@@ -98,51 +104,76 @@ export const request = async (options) => {
       return response
     } catch (e) {
       console.error('[request] 云托管调用失败:', JSON.stringify(e))
-      console.warn('[request] 云托管错误详情:', e)
       
-      if (config.prod.baseURL) {
-        console.warn('[request] 云托管失败，回退到 baseURL:', config.prod.baseURL)
+      if (env.baseURL) {
+        console.warn('[request] 云托管失败，回退到 baseURL:', env.baseURL)
       } else {
         console.error('[request] 云托管失败且未配置 baseURL，无法回退')
+        throw e
       }
-      throw e
     }
   }
 
-  // 2. 通用请求 (开发环境/H5)
   return new Promise((resolve) => {
+    const fullUrl = env.baseURL + url
+    console.log('[request] 请求:', fullUrl)
+    
     uni.request({
-      url: config[currentEnv].baseURL + url,
+      url: fullUrl,
       method,
       data,
       header: { 'Content-Type': 'application/json', ...headers },
       timeout,
-      success: (res) => resolve(res),
-      fail: (err) => resolve({ data: null, statusCode: 500, errMsg: err.errMsg })
+      success: (res) => {
+        console.log('[request] 成功:', res.statusCode)
+        resolve(res)
+      },
+      fail: (err) => {
+        console.error('[request] 失败:', err.errMsg)
+        resolve({ data: null, statusCode: 500, errMsg: err.errMsg })
+      }
     })
   })
 }
 
 export const streamRequest = async (options, onChunk) => {
   const { url, method = 'POST', data = {}, headers = {}, timeout = config[currentEnv].timeout * 2 } = options
+  const env = config[currentEnv]
 
-  if (isMpWeixin && currentEnv === 'prod') {
-    await initCloud()
-    const response = await wx.cloud.callContainer({
-      path: normalizePath(url),
-      method,
-      data,
-      header: { 'Content-Type': 'application/json', 'X-WX-SERVICE': config.prod.serviceName, ...headers },
-      responseType: 'text',
-      timeout
-    })
-    if (response.data) parseSSEContent(response.data).forEach(onChunk)
-    return response
+  if (!env.baseURL && !env.useCloud) {
+    console.error('[streamRequest] 错误：当前环境未配置 baseURL，且未启用云托管')
+    return { data: null, statusCode: 500, errMsg: 'API配置错误：未配置服务地址' }
   }
 
-  return new Promise((resolve, reject) => {
+  if (isMpWeixin && currentEnv === 'prod' && env.useCloud && env.envId) {
+    try {
+      await initCloud()
+      const response = await wx.cloud.callContainer({
+        path: normalizePath(url),
+        method,
+        data,
+        header: { 'Content-Type': 'application/json', 'X-WX-SERVICE': env.serviceName, ...headers },
+        responseType: 'text',
+        timeout
+      })
+      if (response.data) parseSSEContent(response.data).forEach(onChunk)
+      return response
+    } catch (e) {
+      console.error('[streamRequest] 云托管调用失败:', JSON.stringify(e))
+      
+      if (!env.baseURL) {
+        console.error('[streamRequest] 云托管失败且未配置 baseURL，无法回退')
+        throw e
+      }
+    }
+  }
+
+  return new Promise((resolve) => {
+    const fullUrl = env.baseURL + url
+    console.log('[streamRequest] 请求:', fullUrl)
+    
     uni.request({
-      url: config[currentEnv].baseURL + url,
+      url: fullUrl,
       method,
       data,
       header: { 'Content-Type': 'application/json', ...headers },
@@ -150,6 +181,7 @@ export const streamRequest = async (options, onChunk) => {
       timeout,
       success: (res) => {
         try {
+          console.log('[streamRequest] 成功:', res.statusCode)
           const content = res.data || res.result || ''
           const chunks = parseSSEContent(content)
           chunks.forEach(onChunk)

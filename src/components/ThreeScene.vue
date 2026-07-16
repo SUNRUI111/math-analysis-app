@@ -1515,6 +1515,7 @@ watch(() => [props.currentNode?.id, props.currentNode?.resource_id, props.parent
   border-radius: 12px;
   position: relative;
   z-index: 0;
+  overflow: hidden;
 }
 .interactive-container {
   width: 100%;

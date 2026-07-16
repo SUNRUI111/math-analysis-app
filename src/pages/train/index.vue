@@ -98,8 +98,9 @@ onMounted(() => {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 9000;
+  z-index: 9999;
   background: #f5f7fa;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
 }
 
 .scroll-content {

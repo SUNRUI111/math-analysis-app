@@ -1,22 +1,26 @@
 <template>
   <view class="tree-container">
-    <scroll-view class="breadcrumb-scroll" scroll-x :show-scrollbar="false">
-      <view class="breadcrumb-container">
-        <view class="branch-dropdown" :class="{ active: isDropdownOpen }" @click.stop="toggleDropdown">
-          <view class="dropdown-trigger">
-            <text class="dropdown-icon">📚</text>
-            <text class="dropdown-label">{{ selectedMiddleNode?.name || '选择知识点' }}</text>
-            <text class="dropdown-arrow">▼</text>
+    <template v-if="displayMode === 'train'">
+      <scroll-view class="branch-scroll" scroll-x :show-scrollbar="false">
+        <view class="branch-container">
+          <view 
+            v-for="(branch, index) in middleNodes" 
+            :key="branch.id"
+            class="branch-tag"
+            :class="{ active: String(selectedMiddleNode?.id) === String(branch.id) }"
+            @click.stop="handleBranchClick(branch)"
+          >
+            <view class="branch-indicator" :class="getNodeStatus(branch)"></view>
+            <text class="branch-name">{{ branch.name }}</text>
           </view>
         </view>
+      </scroll-view>
 
-        <view v-if="currentLeafNodes.length > 0" class="connector-wrapper">
-          <view class="connector-dashed"></view>
-          <view class="connector-dot"></view>
-        </view>
-
-        <template v-for="(leaf, index) in currentLeafNodes" :key="leaf.id">
+      <scroll-view class="leaf-scroll" scroll-x :show-scrollbar="false">
+        <view class="leaf-container">
           <view 
+            v-for="(leaf, index) in currentLeafNodes" 
+            :key="leaf.id"
             class="leaf-card"
             :class="[getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
             @click.stop="handleLeafClick(leaf)"
@@ -26,32 +30,52 @@
             </view>
             <text class="leaf-name">{{ leaf.name }}</text>
           </view>
-          <view v-if="index < currentLeafNodes.length - 1" class="connector-wrapper">
+          <view v-if="!currentLeafNodes || currentLeafNodes.length === 0" class="empty-leaf">
+            <text>暂无知识点</text>
+          </view>
+        </view>
+      </scroll-view>
+    </template>
+
+    <template v-else>
+      <scroll-view class="breadcrumb-scroll" scroll-x :show-scrollbar="false">
+        <view class="breadcrumb-container">
+          <view class="branch-dropdown" :class="{ active: isDropdownOpen }" @click.stop="toggleDropdown">
+            <view class="dropdown-trigger">
+              <text class="dropdown-icon">📚</text>
+              <text class="dropdown-label">{{ selectedMiddleNode?.name || '选择知识点' }}</text>
+              <text class="dropdown-arrow">▼</text>
+            </view>
+          </view>
+
+          <view v-if="currentLeafNodes.length > 0" class="connector-wrapper">
             <view class="connector-dashed"></view>
             <view class="connector-dot"></view>
           </view>
-        </template>
-      </view>
-    </scroll-view>
 
-    <view v-if="isDropdownOpen" class="dropdown-overlay" @click="closeDropdown">
-      <view class="dropdown-menu" @click.stop>
-        <view 
-          v-for="node in middleNodes" 
-          :key="node.id"
-          class="dropdown-item"
-          :class="{ active: selectedMiddleNode?.id === node.id }"
-          @click="selectMiddleNode(node)"
-        >
-          <view class="item-indicator" :class="getNodeStatus(node)"></view>
-          <text class="item-name">{{ node.name }}</text>
+          <template v-for="(leaf, index) in currentLeafNodes" :key="leaf.id">
+            <view 
+              class="leaf-card"
+              :class="[getNodeStatus(leaf), { selected: String(selectedLeafId) === String(leaf.id) }]"
+              @click.stop="handleLeafClick(leaf)"
+            >
+              <view class="leaf-icon-wrapper">
+                <text class="leaf-icon">{{ getLeafIcon(leaf) }}</text>
+              </view>
+              <text class="leaf-name">{{ leaf.name }}</text>
+            </view>
+            <view v-if="index < currentLeafNodes.length - 1" class="connector-wrapper">
+              <view class="connector-dashed"></view>
+              <view class="connector-dot"></view>
+            </view>
+          </template>
         </view>
-      </view>
-    </view>
+      </scroll-view>
 
-    <view v-if="!currentLeafNodes || currentLeafNodes.length === 0" class="empty-leaf">
-      <text>暂无知识点</text>
-    </view>
+      <view v-if="!currentLeafNodes || currentLeafNodes.length === 0" class="empty-leaf">
+        <text>暂无知识点</text>
+      </view>
+    </template>
   </view>
 </template>
 
@@ -66,10 +90,19 @@ const props = defineProps({
   selectedLeafId: {
     type: String,
     default: null
+  },
+  selectedMiddleNodeId: {
+    type: [String, Number],
+    default: null
+  },
+  displayMode: {
+    type: String,
+    default: 'diagnose',
+    validator: (value) => ['diagnose', 'train'].includes(value)
   }
 })
 
-const emit = defineEmits(['node-click'])
+const emit = defineEmits(['node-click', 'dropdown-toggle', 'dropdown-close'])
 
 const selectedMiddleNode = ref(null)
 const isDropdownOpen = ref(false)
@@ -90,6 +123,14 @@ const currentLeafNodes = computed(() => {
   if (Array.isArray(node)) return node
   return []
 })
+
+watch(() => props.selectedMiddleNodeId, (val) => {
+  if (!val) return
+  const found = middleNodes.value.find(item => String(item.id) === String(val))
+  if (found) {
+    selectedMiddleNode.value = found
+  }
+}, { immediate: true })
 
 const getNodeStatus = (node) => {
   if (node.status) return node.status
@@ -124,6 +165,10 @@ const getLeafIcon = (leaf) => {
   return '☆'
 }
 
+const handleBranchClick = (branch) => {
+  selectedMiddleNode.value = branch
+}
+
 const selectMiddleNode = (node) => {
   selectedMiddleNode.value = node
   isDropdownOpen.value = false
@@ -131,10 +176,12 @@ const selectMiddleNode = (node) => {
 
 const toggleDropdown = () => {
   isDropdownOpen.value = !isDropdownOpen.value
+  emit('dropdown-toggle', isDropdownOpen.value)
 }
 
 const closeDropdown = () => {
   isDropdownOpen.value = false
+  emit('dropdown-close')
 }
 
 const handleLeafClick = (leaf) => {
@@ -142,6 +189,14 @@ const handleLeafClick = (leaf) => {
 }
 
 watch(() => props.treeData, (newData) => {
+  if (props.selectedMiddleNodeId) {
+    const found = middleNodes.value.find(item => String(item.id) === String(props.selectedMiddleNodeId))
+    if (found) {
+      selectedMiddleNode.value = found
+      return
+    }
+  }
+
   if (middleNodes.value && middleNodes.value.length > 0) {
     selectedMiddleNode.value = middleNodes.value[0]
   } else {
@@ -149,12 +204,12 @@ watch(() => props.treeData, (newData) => {
   }
 }, { immediate: true })
 
-watch(() => props.treeData, (val) => {
-  console.debug('[KnowledgeTree] props.treeData ->', val)
-}, { immediate: true })
-
-watch(currentLeafNodes, (val) => {
-  console.debug('[KnowledgeTree] currentLeafNodes ->', val)
+watch(() => props.selectedMiddleNodeId, (val) => {
+  if (!val) return
+  const found = middleNodes.value.find(item => String(item.id) === String(val))
+  if (found) {
+    selectedMiddleNode.value = found
+  }
 }, { immediate: true })
 </script>
 
@@ -168,6 +223,75 @@ watch(currentLeafNodes, (val) => {
   position: relative;
 }
 
+.branch-scroll {
+  flex-shrink: 0;
+  white-space: nowrap;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.branch-container {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  gap: 10px;
+}
+
+.branch-tag {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  background: #f1f5f9;
+  border-radius: 20px;
+  border: 2px solid transparent;
+  transition: all 0.25s ease;
+  flex-shrink: 0;
+}
+
+.branch-tag:active {
+  transform: scale(0.96);
+}
+
+.branch-tag.active {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.branch-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+.branch-indicator.green { background: #2ecc71; }
+.branch-indicator.yellow { background: #f1c40f; }
+.branch-indicator.red { background: #e74c3c; }
+.branch-indicator.gray { background: #94a3b8; }
+
+.branch-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.branch-tag.active .branch-name {
+  color: #3b82f6;
+  font-weight: 600;
+}
+
+.leaf-scroll {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.leaf-container {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 12px;
+}
+
 .breadcrumb-scroll {
   flex: 1;
   white-space: nowrap;
@@ -176,7 +300,7 @@ watch(currentLeafNodes, (val) => {
 .breadcrumb-container {
   display: inline-flex;
   align-items: center;
-  padding: 12px 15px;
+  padding: 8px 12px;
   gap: 0;
 }
 
@@ -202,7 +326,7 @@ watch(currentLeafNodes, (val) => {
 
 .dropdown-label {
   flex: 1;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -214,69 +338,6 @@ watch(currentLeafNodes, (val) => {
 
 .branch-dropdown.active .dropdown-arrow {
   transform: rotate(180deg);
-}
-
-.dropdown-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: 120px;
-  left: 15px;
-  right: 15px;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-  z-index: 1001;
-  overflow: hidden;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  transition: background 0.2s ease;
-}
-
-.dropdown-item:active {
-  background: #f1f5f9;
-}
-
-.dropdown-item.active {
-  background: #eff6ff;
-}
-
-.item-indicator {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-right: 10px;
-}
-
-.item-indicator.green { background: #2ecc71; }
-.item-indicator.yellow { background: #f1c40f; }
-.item-indicator.red { background: #e74c3c; }
-.item-indicator.gray { background: #94a3b8; }
-
-.item-name {
-  font-size: 14px;
-  color: #334155;
-  font-weight: 500;
-}
-
-.dropdown-item.active .item-name {
-  color: #3b82f6;
-  font-weight: 600;
 }
 
 .leaf-card {
@@ -358,7 +419,7 @@ watch(currentLeafNodes, (val) => {
 }
 
 .leaf-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: #334155;
   max-width: 100px;

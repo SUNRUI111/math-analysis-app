@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { request } from '../utils/api'
 
 const state = reactive({
   treeData: null,
@@ -114,8 +115,8 @@ const TRAIN_TREE_DATA = {
 
 async function fetchTree() {
   try {
-    const response = await uni.request({
-      url: 'http://localhost:8000/api/knowledge-tree',
+    const response = await request({
+      url: '/api/knowledge-tree',
       method: 'GET'
     })
     console.debug('[knowledgeTree] fetchTree response:', response)
@@ -146,8 +147,8 @@ async function fetchTree() {
 
 async function fetchTrainTree() {
   try {
-    const response = await uni.request({
-      url: 'http://localhost:8000/api/train/tree',
+    const response = await request({
+      url: 'api/train/tree',
       method: 'GET'
     })
     console.debug('[knowledgeTree] fetchTrainTree response:', response)

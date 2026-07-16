@@ -1,7 +1,7 @@
 {
   "name": "math-analysis-miniprogram",
   "version": "1.0.0",
-  "description": "数学诊断工具小程序",
+  "description": "数学思维工具小程序",
   "scripts": {
     "dev:mp-weixin": "uni -p mp-weixin",
     "build:mp-weixin": "uni build -p mp-weixin",

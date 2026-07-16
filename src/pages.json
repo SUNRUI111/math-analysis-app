@@ -1,9 +1,17 @@
 {
   "pages": [
     {
-      "path": "pages/dashboard/index",
+      "path": "pages/diagnose/index",
       "style": {
-        "navigationBarTitleText": "小学数学智慧树",
+        "navigationBarTitleText": "知识测试",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/train/index",
+      "style": {
+        "navigationBarTitleText": "3D训练",
         "navigationBarBackgroundColor": "#ffffff",
         "navigationBarTextStyle": "black"
       }
@@ -11,11 +19,31 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "数学诊断工具",
+    "navigationBarTitleText": "数学工具",
     "navigationBarBackgroundColor": "#ffffff",
     "backgroundColor": "#f5f7fa",
     "app-plus": {
       "background": "#f5f7fa"
     }
+  },
+  "tabBar": {
+    "color": "#666666",
+    "selectedColor": "#3b82f6",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/diagnose/index",
+        "text": "诊断",
+        "iconPath": "/static/tab-diagnose.png",
+        "selectedIconPath": "/static/tab-diagnose-active.png"
+      },
+      {
+        "pagePath": "pages/train/index",
+        "text": "训练",
+        "iconPath": "/static/tab-train.png",
+        "selectedIconPath": "/static/tab-train-active.png"
+      }
+    ]
   }
 }

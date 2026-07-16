@@ -1,0 +1,43 @@
+# 1. 依赖包（绝对不能提交，体积大且各系统不通用）
+node_modules/
+jspm_packages/
+web_modules/
+
+# 2. 编译/打包产物（你刚刚执行 npm run build 生成的目录，不需要进 Git）
+dist/
+dev/
+unpackage/       # uni-app 专有的编译目录
+.nuxt/
+.output/
+
+# 3. 本地开发配置文件与缓存
+.eslintcache
+.stylelintcache
+.vite/           # Vite 的本地缓存
+.dcloud/         # HBuilderX 或 uni-app 本地缓存
+.hbuilderx/
+
+# 4. 日志文件
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 5. 敏感信息与本地环境变量（如私钥、本地 API 地址等）
+.env.local
+.env.*.local
+.env.development.local
+.env.production.local
+
+# 6. 系统与编辑器缓存
+.DS_Store        # macOS 特有
+Thumbs.db        # Windows 特有
+.idea/           # WebStorm
+.vscode/         # VS Code 配置（如果团队需要统一插件，可以不排除其中的 extensions.json）
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+node_modules

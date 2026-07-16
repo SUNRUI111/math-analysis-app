@@ -107,6 +107,19 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, getCurrentInstance, nextTick, computed } from 'vue'
+import { request } from '../utils/api'
+
+const raf = (typeof requestAnimationFrame !== 'undefined') 
+  ? requestAnimationFrame 
+  : ((typeof wx !== 'undefined' && wx.requestAnimationFrame) 
+      ? wx.requestAnimationFrame 
+      : (callback) => setTimeout(callback, 16))
+
+const caf = (typeof cancelAnimationFrame !== 'undefined') 
+  ? cancelAnimationFrame 
+  : ((typeof wx !== 'undefined' && wx.cancelAnimationFrame) 
+      ? wx.cancelAnimationFrame 
+      : (timerId) => clearTimeout(timerId))
 
 const props = defineProps({
   currentNode: { type: Object, default: null },
@@ -143,7 +156,7 @@ let touchStartX = 0
 let touchStartY = 0
 let currentRotationX = 20 
 let currentRotationY = -25
-const isAutoRotate = ref(true)
+const isAutoRotate = ref(false)
 
 // 缩放与平移
 const viewScale = ref(1.0)       
@@ -1209,14 +1222,14 @@ const runAnimate = (timestamp = 0) => {
   }
   
   drawScene(animTime)
-  animationId = requestAnimationFrame(runAnimate)
+  animationId = raf(runAnimate)
 }
 
 // ============ 手势交互 ============
 
 const handleTouchStart = (e) => {
   isAutoRotate.value = false
-  if (animationId) cancelAnimationFrame(animationId)
+  if (animationId) caf(animationId)
 
   if (e.touches.length === 1) {
     isMultiTouch = false
@@ -1269,7 +1282,7 @@ const handleTouchEnd = (e) => {
     setTimeout(() => { 
       if (!isAutoRotate.value && !isMultiTouch) { 
         isAutoRotate.value = true
-        if (animationId) cancelAnimationFrame(animationId)
+        if (animationId) caf(animationId)
         runAnimate()
       } 
     }, 1200)
@@ -1345,7 +1358,7 @@ const fetchTrainData = async () => {
       return
     }
     const mySeq = ++fetchSeq
-    if (animationId) { cancelAnimationFrame(animationId); animationId = null }
+    if (animationId) { caf(animationId); animationId = null }
     isAutoRotate.value = false
     
     animTime = 0
@@ -1362,8 +1375,8 @@ const fetchTrainData = async () => {
 
     try {
       const parentNodeId = props.parentNode?.id || props.currentNode?.parent_id || props.currentNode?.parentId
-      const response = await uni.request({
-        url: 'http://localhost:8000/api/train/start',
+      const response = await request({
+        url: '/api/train/start',
         method: 'POST',
         timeout: 30000,
         data: {
@@ -1400,7 +1413,7 @@ const fetchTrainData = async () => {
         setTimeout(() => { 
           if (!isSpecial2DResource.value) {
             isAutoRotate.value = true
-            if (animationId) cancelAnimationFrame(animationId)
+            if (animationId) caf(animationId)
             runAnimate()
           } else {
             drawScene(0)
@@ -1435,7 +1448,7 @@ const fetchTrainData = async () => {
       setTimeout(() => { 
         if (!isSpecial2DResource.value) {
           isAutoRotate.value = true
-          if (animationId) cancelAnimationFrame(animationId)
+          if (animationId) caf(animationId)
           runAnimate()
         } else {
           drawScene(0)
@@ -1461,7 +1474,7 @@ onMounted(async () => {
       ctx = uni.createCanvasContext('threeCanvas', scope)
       if (!isSpecial2DResource.value) {
         isAutoRotate.value = true
-        if (animationId) cancelAnimationFrame(animationId)
+        if (animationId) caf(animationId)
         runAnimate()
       } else {
         drawScene(0)
@@ -1472,7 +1485,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => { 
-  if (animationId) cancelAnimationFrame(animationId) 
+  if (animationId) caf(animationId) 
 })
 
 watch(() => [props.currentNode?.id, props.currentNode?.resource_id, props.parentNode?.id], 
@@ -1495,8 +1508,20 @@ watch(() => [props.currentNode?.id, props.currentNode?.resource_id, props.parent
 .guide-icon { font-size: 18px; }
 .guide-text { font-size: 13px; color: #334155; line-height: 1.5; flex: 1; }
 
-.three-canvas { width: 100%; height: 270px; background: #f8fafc; border-radius: 12px; }
-.interactive-container { width: 100%; margin-top: 12px; }
+.three-canvas {
+  width: 100%;
+  height: 270px;
+  background: #f8fafc;
+  border-radius: 12px;
+  position: relative;
+  z-index: 0;
+}
+.interactive-container {
+  width: 100%;
+  margin-top: 12px;
+  position: relative;
+  z-index: 1;
+}
 
 .quiz-zone {
   background: #fff; padding: 16px; border-radius: 12px;

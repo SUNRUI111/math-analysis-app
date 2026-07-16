@@ -60,15 +60,12 @@
             <view v-if="isAiTyping" class="message-row assistant">
               <view class="avatar">🤖</view>
               <view class="bubble loading-dots">
-                <text v-if="isImprovementPlan" class="loading-spinner">⏳</text>
-                <template v-else>
-                  <text>.</text><text>.</text><text>.</text>
-                </template>
+                <text>.</text><text>.</text><text>.</text>
               </view>
             </view>
           </scroll-view>
 
-          <view class="input-area" v-if="!isImprovementPlan">
+          <view class="input-area">
             <textarea
               v-model="userInput"
               @confirm="sendMessage"
@@ -118,8 +115,9 @@
   </view>
 </template>
 
+
 <script setup>
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useKnowledgeTreeStore } from '../../store/knowledgeTree'
 import KnowledgeTree from '../../components/KnowledgeTree.vue'
 import MathMarkdown from '../../components/MathMarkdown.vue'
@@ -135,10 +133,13 @@ const userInput = ref('')
 const messages = ref([])
 const isAiTyping = ref(false)
 const isDiagnoseEnded = ref(false)
-const isImprovementPlan = ref(false)
+
 const scrollToId = ref('')
 const showDropdown = ref(false)
 const selectedMiddleNodeId = ref(null)
+
+// 流式数据缓冲区
+const streamBuffer = ref('')
 
 const middleNodesList = computed(() => {
   const t = treeData.value
@@ -191,33 +192,158 @@ const selectMiddleNode = (node) => {
   showDropdown.value = false
 }
 
-const parseChunkData = (chunk) => {
-  if (!chunk) return ''
-
-  let text = ''
-
+/**
+ * 处理完整数据 - 在请求完成后调用
+ */
+const processFinalContent = () => {
+  const rawContent = streamBuffer.value
+  let statusChange = null
+  
+  console.log('📦 processFinalContent 开始处理，原始内容长度:', rawContent.length)
+  console.log('📦 原始内容前300字符:', rawContent.substring(0, 300))
+  
+  if (!rawContent || !rawContent.trim()) {
+    console.log('⚠️ 内容为空')
+    streamBuffer.value = ''
+    return { content: '', statusChange: null, hasContent: false }
+  }
+  
+  // 1. 先移除所有 data: 前缀（不管大小写）
+  let cleanContent = rawContent.replace(/data:/gi, '')
+  // 移除换行符
+  cleanContent = cleanContent.replace(/\n/g, '')
+  // 移除 [DONE] 标记
+  cleanContent = cleanContent.replace(/\[DONE\]/gi, '')
+  // 移除多余空格
+  cleanContent = cleanContent.trim()
+  
+  console.log('📦 清理后的内容:', cleanContent.substring(0, 300))
+  
+  if (!cleanContent) {
+    console.log('⚠️ 清理后内容为空')
+    streamBuffer.value = ''
+    return { content: '', statusChange: null, hasContent: false }
+  }
+  
+  let extractedContent = ''
+  
+  // 2. 尝试解析 JSON
   try {
-    const parsed = JSON.parse(chunk)
-    if (typeof parsed === 'string') {
-      text = parsed
-    } else if (parsed.content) {
-      text = String(parsed.content)
-    } else if (parsed.text) {
-      text = String(parsed.text)
-    } else if (parsed.message) {
-      text = String(parsed.message)
-    } else {
-      text = JSON.stringify(parsed)
+    const parsed = JSON.parse(cleanContent)
+    console.log('✅ JSON 解析成功:', parsed)
+    
+    extractedContent = parsed.content || parsed.text || parsed.message || parsed.data || ''
+    if (typeof extractedContent === 'object') {
+      extractedContent = JSON.stringify(extractedContent)
+    }
+    
+    if (parsed.status) {
+      const status = parsed.status.toLowerCase()
+      if (status === 'green' || status === 'yellow' || status === 'red') {
+        statusChange = status
+        console.log('🎯 从 JSON 提取状态:', statusChange)
+      }
     }
   } catch (e) {
-    text = String(chunk)
+    console.log('⚠️ JSON 解析失败，尝试修复:', e.message)
+    
+    // 3. 尝试提取 JSON 对象
+    const firstBrace = cleanContent.indexOf('{')
+    const lastBrace = cleanContent.lastIndexOf('}')
+    
+    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+      const jsonStr = cleanContent.substring(firstBrace, lastBrace + 1)
+      try {
+        const parsed = JSON.parse(jsonStr)
+        console.log('✅ 提取 JSON 对象成功:', parsed)
+        
+        extractedContent = parsed.content || parsed.text || parsed.message || parsed.data || ''
+        if (typeof extractedContent === 'object') {
+          extractedContent = JSON.stringify(extractedContent)
+        }
+        
+        if (parsed.status) {
+          const status = parsed.status.toLowerCase()
+          if (status === 'green' || status === 'yellow' || status === 'red') {
+            statusChange = status
+            console.log('🎯 从提取的 JSON 提取状态:', statusChange)
+          }
+        }
+      } catch (e2) {
+        console.log('⚠️ 提取 JSON 对象失败:', e2.message)
+      }
+    }
+    
+    // 4. 如果 JSON 解析都失败，尝试用正则提取内容
+    if (!extractedContent) {
+      console.log('📝 尝试正则提取内容')
+      
+      // 尝试提取 content 字段
+      let match = cleanContent.match(/"content"\s*:\s*"([^"]*?)"/)
+      if (match) {
+        extractedContent = match[1]
+        console.log('✅ 正则提取 content 成功')
+      } else {
+        // 尝试提取 text 字段
+        match = cleanContent.match(/"text"\s*:\s*"([^"]*?)"/)
+        if (match) {
+          extractedContent = match[1]
+          console.log('✅ 正则提取 text 成功')
+        } else {
+          // 尝试提取 message 字段
+          match = cleanContent.match(/"message"\s*:\s*"([^"]*?)"/)
+          if (match) {
+            extractedContent = match[1]
+            console.log('✅ 正则提取 message 成功')
+          } else {
+            // 如果都提取不到，使用清理后的内容作为纯文本
+            extractedContent = cleanContent
+            console.log('📝 使用清理后的内容作为纯文本')
+          }
+        }
+      }
+    }
   }
-
-  text = text.replace(/\\n/g, '\n')
-  text = text.replace(/\\\"/g, '"')
-  text = text.replace(/\\'/g, "'")
-
-  return text
+  
+  // 5. 如果还是没有内容，返回空
+  if (!extractedContent) {
+    console.log('⚠️ 没有提取到任何内容')
+    streamBuffer.value = ''
+    return { content: '', statusChange: null, hasContent: false }
+  }
+  
+  // 6. 清理和修复内容
+  // 移除状态标记
+  extractedContent = extractedContent.replace(/\[STATUS_CHANGE\]:(GREEN|YELLOW|RED)/gi, '')
+  
+  // 修复 HTML 标签问题
+  extractedContent = extractedContent.replace(/<spanstyle/g, '<span style')
+  extractedContent = extractedContent.replace(/font-weightbold/g, 'font-weight:bold')
+  extractedContent = extractedContent.replace(/color#([a-fA-F0-9]{3,6})/g, 'color:#$1')
+  extractedContent = extractedContent.replace(/color\s+#([a-fA-F0-9]{3,6})/g, 'color:#$1')
+  extractedContent = extractedContent.replace(/<\/span\s+>/g, '</span>')
+  extractedContent = extractedContent.replace(/<span\s+>/g, '<span>')
+  
+  // 修复 style 属性中缺少分号的问题
+  extractedContent = extractedContent.replace(/style='([^']*?)'\s*([a-zA-Z-]+:)/g, "style='$1; $2'")
+  extractedContent = extractedContent.replace(/style="([^"]*?)"\s*([a-zA-Z-]+:)/g, 'style="$1; $2"')
+  
+  // 修复 color:# 后面缺少空格的问题
+  extractedContent = extractedContent.replace(/(color:#[a-fA-F0-9]{3,6})([^;])/g, '$1; $2')
+  
+  // 清理多余空格
+  extractedContent = extractedContent.replace(/\s+/g, ' ').trim()
+  
+  console.log('📝 最终内容长度:', extractedContent.length)
+  console.log('📝 最终内容:', extractedContent.substring(0, 300))
+  
+  streamBuffer.value = ''
+  
+  return {
+    content: extractedContent,
+    statusChange: statusChange,
+    hasContent: extractedContent.length > 0 || statusChange !== null
+  }
 }
 
 const scrollToBottom = () => {
@@ -260,6 +386,7 @@ const stopStream = () => {
     abortController.value = null
   }
   isAiTyping.value = false
+  streamBuffer.value = ''
 }
 
 const handleNodeClick = async (node) => {
@@ -268,10 +395,8 @@ const handleNodeClick = async (node) => {
   currentParentNode.value = findParentNode(node)
   showContent.value = true
   isDiagnoseEnded.value = false
-  isImprovementPlan.value = false
-
   messages.value = []
-  isAiTyping.value = true
+  streamBuffer.value = ''
 
   try {
     const response = await request({
@@ -280,9 +405,14 @@ const handleNodeClick = async (node) => {
       data: { node_id: node.id }
     })
 
+    console.log('📨 启动诊断响应:', response)
+
     let payload = response.data || response
     const firstMsg = payload.first_message || payload.message || payload.text || payload.content || ''
     const resourceId = payload.resource_id || payload.resourceId
+
+    console.log('📝 首条消息:', firstMsg)
+    console.log('🔑 resourceId:', resourceId)
 
     if (!firstMsg) {
       messages.value = [{ role: 'assistant', text: '宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
@@ -295,8 +425,7 @@ const handleNodeClick = async (node) => {
       isAiTyping.value = true
       abortController.value = typeof AbortController !== 'undefined' ? new AbortController() : null
 
-      messages.value.push({ role: 'assistant', text: '' })
-      const assistantMsgIndex = messages.value.length - 1
+      let hasReceivedData = false
 
       await streamRequest({
         url: '/api/diagnose/stream',
@@ -304,30 +433,76 @@ const handleNodeClick = async (node) => {
         data: { resource_id: resourceId, node_id: node.id },
         signal: abortController.value?.signal
       }, (chunkData) => {
-        const textChunk = parseChunkData(chunkData)
-        if (!textChunk) return
+        hasReceivedData = true
+        console.log('📨 收到流式数据块，长度:', chunkData ? chunkData.length : 0)
+        
+        if (chunkData) {
+          streamBuffer.value += String(chunkData)
+          console.log('📦 累积数据，当前总长度:', streamBuffer.value.length)
+        }
+      })
 
-        const currentText = messages.value[assistantMsgIndex].text
-        messages.value[assistantMsgIndex] = {
-          ...messages.value[assistantMsgIndex],
-          text: currentText + textChunk
+      isAiTyping.value = false
+
+      // 请求完成后，处理所有累积的数据
+      if (streamBuffer.value.trim()) {
+        console.log('📦 开始处理所有累积数据，总长度:', streamBuffer.value.length)
+        const result = processFinalContent()
+        console.log('📊 处理结果:', result)
+        
+        if (result.statusChange) {
+          console.log('🎯 设置节点状态:', currentNode.value?.id, result.statusChange)
+          store.setNodeStatus(currentNode.value?.id, result.statusChange)
+          isDiagnoseEnded.value = true
+        }
+        
+        if (result.hasContent && result.content) {
+          const lastMsgIndex = messages.value.length - 1
+          const lastMsg = messages.value[lastMsgIndex]
+          if (lastMsg && lastMsg.role === 'assistant') {
+            messages.value[lastMsgIndex] = { ...lastMsg, text: lastMsg.text + result.content }
+          } else {
+            messages.value.push({ role: 'assistant', text: result.content })
+          }
+          scrollToBottom()
+        }
+      }
+
+      // 如果没有收到任何数据，添加一条提示消息
+      if (!hasReceivedData) {
+        console.warn('⚠️ 没有收到任何流式数据')
+        const lastMsg = messages.value[messages.value.length - 1]
+        if (lastMsg && lastMsg.role === 'assistant') {
+          lastMsg.text += '\n\n（暂时没有更多内容，请继续提问）'
+        } else {
+          messages.value.push({ 
+            role: 'assistant', 
+            text: '让我们开始思维探索吧！请提出你的问题。' 
+          })
         }
         scrollToBottom()
-      })
+      }
+
+    } else {
+      console.warn('⚠️ 没有 resourceId')
+      const lastMsg = messages.value[messages.value.length - 1]
+      if (lastMsg && lastMsg.role === 'assistant') {
+        lastMsg.text += '\n\n（请开始提问吧）'
+      }
     }
   } catch (error) {
-    console.error('思维加载失败:', error)
+    console.error('❌ 思维加载失败:', error)
     const errMsg = error && (error.errMsg || error.message || String(error))
     if (errMsg && errMsg.includes('webapi_getwxaasyncsecinfo')) {
       messages.value = [{ role: 'assistant', text: '安全检测接口异常，不影响使用。宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
     } else if (errMsg && errMsg.includes('timeout')) {
       messages.value = [{ role: 'assistant', text: '网络连接超时，正在使用离线模式。宝贝，我们来消灭这片叶子吧！准备好开始挑战【' + node.name + '】了吗？' }]
     } else {
-      messages.value = [{ role: 'assistant', text: '加载思维内容时出错了，请检查网络或稍后再试。' }]
+      messages.value = [{ role: 'assistant', text: '加载思维内容时出错了，请检查网络或稍后再试。错误信息：' + errMsg }]
     }
   } finally {
-    isAiTyping.value = false
     abortController.value = null
+    isAiTyping.value = false
   }
 
   scrollToBottom()
@@ -339,13 +514,10 @@ const sendMessage = async () => {
   const userText = userInput.value
   messages.value.push({ role: 'user', text: userText })
   userInput.value = ''
-  isAiTyping.value = true
   scrollToBottom()
 
   try {
-    const path = isImprovementPlan.value
-      ? '/api/improvement-plan/stream'
-      : '/api/diagnose/stream'
+    const path = '/api/diagnose/stream'
 
     const body = {
       node_id: currentNode.value?.id,
@@ -353,76 +525,101 @@ const sendMessage = async () => {
       history: messages.value.slice(0, -1)
     }
 
+    console.log('📨 发送消息:', body)
+
     abortController.value = typeof AbortController !== 'undefined' ? new AbortController() : null
+    isAiTyping.value = true
+    streamBuffer.value = ''
 
-    let content = ''
-    let statusChange = null
-
-    messages.value.push({ role: 'assistant', text: '' })
-    const assistantMsgIndex = messages.value.length - 1
-
-    const processChunk = (chunkData) => {
-      if (!chunkData) return
-
-      let parsedText = parseChunkData(chunkData)
-      if (!parsedText) return
-
-      const statusMatch = parsedText.match(/\[STATUS_CHANGE\]:(green|yellow|red)/gi)
-      if (statusMatch) {
-        statusMatch.forEach(match => {
-          const color = match.split(':')[1].toLowerCase()
-          if (color === 'green' || color === 'yellow' || color === 'red') {
-            statusChange = color
-          }
-        })
-        parsedText = parsedText.replace(/\[STATUS_CHANGE\]:(green|yellow|red)/gi, '')
-      }
-
-      content += parsedText
-      messages.value[assistantMsgIndex].text = content
-      scrollToBottom()
-    }
+    let hasReceivedData = false
 
     await streamRequest({
       url: path,
       method: 'POST',
       data: body,
       signal: abortController.value?.signal
-    }, processChunk)
-
-    if (statusChange) {
-      store.setNodeStatus(currentNode.value?.id, statusChange)
-      isDiagnoseEnded.value = true
-    }
+    }, (chunkData) => {
+      hasReceivedData = true
+      console.log('📨 收到回复数据块，长度:', chunkData ? chunkData.length : 0)
+      
+      if (chunkData) {
+        streamBuffer.value += String(chunkData)
+        console.log('📦 累积回复数据，当前总长度:', streamBuffer.value.length)
+      }
+    })
 
     isAiTyping.value = false
+
+    // 请求完成后，处理所有累积的数据
+    if (streamBuffer.value.trim()) {
+      console.log('📦 处理回复缓冲区所有数据，总长度:', streamBuffer.value.length)
+      const result = processFinalContent()
+      console.log('📊 回复处理结果:', result)
+      
+      if (result.statusChange) {
+        console.log('🎯 设置节点状态:', currentNode.value?.id, result.statusChange)
+        store.setNodeStatus(currentNode.value?.id, result.statusChange)
+        isDiagnoseEnded.value = true
+      }
+      
+      if (result.hasContent && result.content) {
+        const lastMsgIndex = messages.value.length - 1
+        const lastMsg = messages.value[lastMsgIndex]
+        if (lastMsg && lastMsg.role === 'assistant') {
+          messages.value[lastMsgIndex] = { ...lastMsg, text: lastMsg.text + result.content }
+        } else {
+          messages.value.push({ role: 'assistant', text: result.content })
+        }
+        scrollToBottom()
+      }
+    }
+
+    // 如果没有收到任何数据，检查是否已经有消息了
+    if (!hasReceivedData) {
+      console.warn('⚠️ 没有收到任何回复数据')
+      const hasAssistantMsg = messages.value.some(msg => msg.role === 'assistant')
+      if (!hasAssistantMsg) {
+        messages.value.push({
+          role: 'assistant',
+          text: '收到你的消息了！请稍等，正在处理中...'
+        })
+        scrollToBottom()
+      }
+    }
+
   } catch (error) {
     if (error.name !== 'AbortError') {
-      console.error('请求失败:', error)
+      console.error('❌ 请求失败:', error)
       isAiTyping.value = false
       messages.value.push({
         role: 'assistant',
-        text: '收到你的回答啦！后台现在出了些问题，稍后再试下吧！'
+        text: '收到你的回答啦！后台现在出了些问题，稍后再试下吧！错误：' + (error.message || '未知错误')
       })
+      scrollToBottom()
     }
   }
 
   abortController.value = null
-  scrollToBottom()
-
-  if (!isImprovementPlan.value && !isDiagnoseEnded.value) {
+  
+  if (!isDiagnoseEnded.value) {
     store.saveDiagnosisHistory(currentNode.value?.id, messages.value)
   }
 }
 
-watch(() => store.state.treeData, (newData) => {
+watch(() => store.state.diagnosisTree, (newData) => {
   treeData.value = newData
 }, { deep: true })
 
 onMounted(() => {
   store.fetchTree()
 })
+
+onUnmounted(() => {
+  streamBuffer.value = ''
+  stopStream()
+})
 </script>
+
 
 <style scoped>
 .page-view {
@@ -519,7 +716,7 @@ onMounted(() => {
 
 .chat-scroll {
   flex: 1;
-  padding: 15px 15px 90px 15px;
+  padding: 15px 15px 100px 15px;
 }
 
 .message-row {
@@ -530,6 +727,7 @@ onMounted(() => {
 
 .message-row.user {
   flex-direction: row-reverse;
+  padding-right: 10px;
 }
 
 .avatar {
@@ -545,7 +743,7 @@ onMounted(() => {
 }
 
 .bubble {
-  max-width: 75%;
+  max-width: 70%;
   padding: 12px 16px;
   border-radius: 18px;
   margin: 0 10px;
@@ -587,10 +785,11 @@ onMounted(() => {
   gap: 10px;
   flex-shrink: 0;
   position: fixed;
-  bottom: 50px;
+  bottom: 0;
   left: 0;
   right: 0;
-  z-index: 100;
+  z-index: 9998;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
 }
 
 .input-textarea {

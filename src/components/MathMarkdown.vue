@@ -25,8 +25,12 @@ const renderedContent = computed(() => {
   
   let html = props.content
   
-  if (!html.includes('<span') && !html.includes('<p>')) {
-    html = marked.parse(props.content)
+  if (!html.includes('<span') && !html.includes('<p>') && !html.includes('<div')) {
+    try {
+      html = marked.parse(props.content) || ''
+    } catch (e) {
+      html = props.content
+    }
   }
   
   html = html.replace(/<table>/g, '<table style="width:100%;border-collapse:collapse;">')
@@ -45,6 +49,13 @@ const renderedContent = computed(() => {
 })
 
 const processSpanStyles = (html) => {
+  // 修复可能缺少空格的 span 标签
+  html = html.replace(/<spanstyle/gi, '<span style')
+  // 修复 font-weightbold
+  html = html.replace(/font-weightbold/gi, 'font-weight:bold')
+  // 修复 color#xxx
+  html = html.replace(/color#([a-fA-F0-9]{3,6})/gi, 'color:#$1')
+  
   // Convert inline-styled <span style="..."> into <span class="..."> so
   // HTML injected via v-html can render correctly in all platforms.
   html = html.replace(/<span\s+style=['"]([^'"]*)['"]>/gi, (match, styleStr) => {
@@ -69,7 +80,6 @@ const processSpanStyles = (html) => {
     return '<span>'
   })
 
-  // restore closing span tags
   html = html.replace(/<\/span>/gi, '</span>')
   
   return html

@@ -2,7 +2,8 @@ import { reactive } from 'vue'
 import { request } from '../utils/api'
 
 const state = reactive({
-  treeData: null,
+  diagnosisTree: null,
+  trainTree: null,
   currentNode: null,
   diagnosisHistory: {}
 })
@@ -114,6 +115,8 @@ const TRAIN_TREE_DATA = {
 }
 
 async function fetchTree() {
+  if (state.diagnosisTree) return
+  
   try {
     const response = await request({
       url: '/api/knowledge-tree',
@@ -134,18 +137,20 @@ async function fetchTree() {
         }
       }
       console.debug('[knowledgeTree] normalized treeData ->', payload)
-      state.treeData = payload
+      state.diagnosisTree = payload
     } else {
       throw new Error('获取知识树失败')
     }
   } catch (error) {
     console.error('获取后端知识树失败:', error)
     console.debug('[knowledgeTree] 使用后备知识树数据')
-    state.treeData = KNOWLEDGE_TREE_DATA
+    state.diagnosisTree = KNOWLEDGE_TREE_DATA
   }
 }
 
 async function fetchTrainTree() {
+  if (state.trainTree) return
+  
   try {
     const response = await request({
       url: 'api/train/tree',
@@ -166,15 +171,23 @@ async function fetchTrainTree() {
         }
       }
       console.debug('[knowledgeTree] normalized trainTreeData ->', payload)
-      state.treeData = payload
+      state.trainTree = payload
     } else {
       throw new Error('获取训练树失败')
     }
   } catch (error) {
     console.error('获取后端训练树失败:', error)
     console.debug('[knowledgeTree] 使用后备训练树数据')
-    state.treeData = TRAIN_TREE_DATA
+    state.trainTree = TRAIN_TREE_DATA
   }
+}
+
+function getDiagnosisTree() {
+  return state.diagnosisTree
+}
+
+function getTrainTree() {
+  return state.trainTree
 }
 
 function saveDiagnosisHistory(nodeId, history) {
@@ -233,8 +246,8 @@ function setNodeStatus(nodeId, newStatus) {
     return false
   }
   
-  if (state.treeData) {
-    updateNode(state.treeData)
+  if (state.diagnosisTree) {
+    updateNode(state.diagnosisTree)
   }
 }
 
@@ -243,6 +256,8 @@ export function useKnowledgeTreeStore() {
     state,
     fetchTree,
     fetchTrainTree,
+    getDiagnosisTree,
+    getTrainTree,
     saveDiagnosisHistory,
     getDiagnosisHistory,
     getChildrenDiagnosisHistory,

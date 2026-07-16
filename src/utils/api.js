@@ -4,7 +4,8 @@ const isDevtools = typeof wx !== 'undefined' && wx.getSystemInfoSync && wx.getSy
 
 const config = {
   dev: {
-    baseURL: isDevtools ? 'http://localhost:8000' : 'http://192.168.1.100:8000',
+    //baseURL: isDevtools ? 'http://localhost:8000' : 'http://192.168.1.100:8000',
+    baseURL: 'http://localhost:8000',
     timeout: 120000
   },
   prod: {
@@ -42,40 +43,78 @@ const initCloud = async () => {
 const parseSSEContent = (content) => {
   if (!content) return []
   
-  const chunks = []
   const contentStr = String(content)
   
   if (contentStr.includes('data:')) {
     const lines = contentStr.split('\n')
+    const chunks = []
     let currentChunk = ''
     
     for (const line of lines) {
-      if (line.startsWith('data:')) {
+      const trimmedLine = line.trim()
+      
+      if (trimmedLine.startsWith('data:')) {
         if (currentChunk) {
-          chunks.push(currentChunk.trim())
+          const extracted = extractText(currentChunk)
+          if (extracted) chunks.push(extracted)
           currentChunk = ''
         }
-        const dataContent = line.substring(5).trim()
+        const dataContent = trimmedLine.substring(5).trim()
         if (dataContent && dataContent !== '[DONE]' && dataContent !== '[done]') {
           currentChunk = dataContent
         }
-      } else if (line.trim() && !line.startsWith(':') && !line.startsWith('event:') && !line.startsWith('id:') && !line.startsWith('retry:')) {
+      } else if (trimmedLine && !trimmedLine.startsWith(':') && !trimmedLine.startsWith('event:') && !trimmedLine.startsWith('id:') && !trimmedLine.startsWith('retry:')) {
         if (currentChunk) {
-          currentChunk += '\n' + line.trim()
+          currentChunk += '\n' + trimmedLine
         } else {
-          currentChunk = line.trim()
+          currentChunk = trimmedLine
         }
+      } else if (trimmedLine === '' && currentChunk) {
+        const extracted = extractText(currentChunk)
+        if (extracted) chunks.push(extracted)
+        currentChunk = ''
       }
     }
     
     if (currentChunk && currentChunk !== '[DONE]' && currentChunk !== '[done]') {
-      chunks.push(currentChunk)
+      const extracted = extractText(currentChunk)
+      if (extracted) chunks.push(extracted)
     }
-  } else if (contentStr.trim() && contentStr.trim() !== '[DONE]' && contentStr.trim() !== '[done]') {
-    chunks.push(contentStr.trim())
+    
+    return chunks
   }
   
-  return chunks
+  const extracted = extractText(contentStr)
+  return extracted ? [extracted] : []
+}
+
+const extractText = (chunk) => {
+  if (!chunk || chunk === '[DONE]' || chunk === '[done]') return null
+  
+  if (typeof chunk === 'object') {
+    if (chunk.content) return String(chunk.content)
+    if (chunk.text) return String(chunk.text)
+    if (chunk.message) return String(chunk.message)
+    if (chunk.data && typeof chunk.data === 'string') return chunk.data
+    if (chunk.response && typeof chunk.response === 'string') return chunk.response
+    return JSON.stringify(chunk)
+  }
+  
+  try {
+    const parsed = JSON.parse(chunk)
+    if (typeof parsed === 'string') {
+      return parsed
+    }
+    if (parsed.content) return String(parsed.content)
+    if (parsed.text) return String(parsed.text)
+    if (parsed.message) return String(parsed.message)
+    if (parsed.data && typeof parsed.data === 'string') return parsed.data
+    if (parsed.response && typeof parsed.response === 'string') return parsed.response
+    if (parsed.result && typeof parsed.result === 'string') return parsed.result
+    return JSON.stringify(parsed)
+  } catch (e) {
+    return chunk
+  }
 }
 
 export const request = async (options) => {
@@ -145,62 +184,49 @@ export const streamRequest = async (options, onChunk) => {
     return { data: null, statusCode: 500, errMsg: 'API配置错误：未配置服务地址' }
   }
 
-  if (isMpWeixin && currentEnv === 'prod' && env.useCloud && env.envId) {
-    try {
-      await initCloud()
-      const response = await wx.cloud.callContainer({
-        path: normalizePath(url),
-        method,
-        data,
-        header: { 'Content-Type': 'application/json', 'X-WX-SERVICE': env.serviceName, ...headers },
-        responseType: 'text',
-        timeout
-      })
-      if (response.data) parseSSEContent(response.data).forEach(onChunk)
-      return response
-    } catch (e) {
-      console.error('[streamRequest] 云托管调用失败:', JSON.stringify(e))
-      
-      if (!env.baseURL) {
-        console.error('[streamRequest] 云托管失败且未配置 baseURL，无法回退')
-        throw e
-      }
-    }
-  }
-
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const fullUrl = env.baseURL + url
-    console.log('[streamRequest] 请求:', fullUrl)
-    
+    console.log('[streamRequest] 微信小程序请求:', fullUrl)
+
     uni.request({
       url: fullUrl,
-      method,
-      data,
-      header: { 'Content-Type': 'application/json', ...headers },
-      enableChunked: true,
-      timeout,
-      success: (res) => {
-        try {
-          console.log('[streamRequest] 成功:', res.statusCode)
-          const content = res.data || res.result || ''
-          const chunks = parseSSEContent(content)
-          chunks.forEach(onChunk)
-          resolve(res)
-        } catch (e) {
-          console.error('[streamRequest] parse error:', e)
-          resolve(res)
-        }
+      method: method,
+      data: data,
+      header: { 
+        'Content-Type': 'application/json', 
+        ...headers 
       },
-      fail: (err) => {
-        console.error('[streamRequest] fail:', err)
-        if (err.data) {
-          try {
-            parseSSEContent(err.data).forEach(onChunk)
-          } catch (e) {
-            console.error('[streamRequest] fail parse:', e)
+      timeout: timeout,
+      success: (res) => {
+        console.log('[streamRequest] 请求完成:', res.statusCode)
+        console.log('[streamRequest] 响应数据类型:', typeof res.data)
+        
+        if (res.data) {
+          let text = ''
+          if (res.data instanceof ArrayBuffer) {
+            const decoder = new TextDecoder('utf-8')
+            text = decoder.decode(res.data)
+          } else if (typeof res.data === 'string') {
+            text = res.data
+          } else if (typeof res.data === 'object') {
+            text = JSON.stringify(res.data)
+          } else {
+            text = String(res.data)
+          }
+          
+          console.log('[streamRequest] 响应数据长度:', text.length)
+          console.log('[streamRequest] 响应数据前200字符:', text.substring(0, 200))
+          
+          if (text && onChunk) {
+            onChunk(text)
           }
         }
-        resolve({ data: null, statusCode: 500, errMsg: err.errMsg })
+        
+        resolve(res)
+      },
+      fail: (err) => {
+        console.error('[streamRequest] 请求失败:', err)
+        reject(err)
       }
     })
   })

@@ -75,7 +75,7 @@ const handleNodeClick = (node) => {
   showContent.value = true
 }
 
-watch(() => store.state.treeData, (newData) => {
+watch(() => store.state.trainTree, (newData) => {
   treeData.value = newData
 }, { deep: true })
 

@@ -4,8 +4,7 @@ const isDevtools = typeof wx !== 'undefined' && wx.getSystemInfoSync && wx.getSy
 
 const config = {
   dev: {
-    //baseURL: isDevtools ? 'http://localhost:8000' : 'http://192.168.1.100:8000',
-    baseURL: 'http://localhost:8000',
+    baseURL: isDevtools ? 'http://localhost:8000' : 'http://192.168.1.100:8000',
     timeout: 120000
   },
   prod: {
@@ -184,11 +183,74 @@ export const streamRequest = async (options, onChunk) => {
     return { data: null, statusCode: 500, errMsg: 'API配置错误：未配置服务地址' }
   }
 
-  return new Promise((resolve, reject) => {
-    const fullUrl = env.baseURL + url
-    console.log('[streamRequest] 微信小程序请求:', fullUrl)
+  // ========== 生产环境：使用云托管 ==========
+  if (isMpWeixin && currentEnv === 'prod' && env.useCloud && env.envId) {
+    try {
+      console.log('[streamRequest] 使用云托管调用:', url)
+      await initCloud()
+      
+      const response = await wx.cloud.callContainer({
+        path: normalizePath(url),
+        method: method,
+        data: data,
+        header: { 
+          'Content-Type': 'application/json', 
+          'X-WX-SERVICE': env.serviceName, 
+          ...headers 
+        },
+        responseType: 'text',
+        timeout: timeout
+      })
+      
+      console.log('[streamRequest] 云托管响应状态:', response.statusCode)
+      console.log('[streamRequest] 响应数据类型:', typeof response.data)
+      
+      if (response.data && onChunk) {
+        const content = response.data
+        console.log('[streamRequest] 响应数据长度:', content.length)
+        console.log('[streamRequest] 响应数据前200字符:', content.substring(0, 200))
+        
+        if (typeof content === 'string') {
+          // 按行分割处理 SSE 数据
+          const lines = content.split('\n')
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (trimmed) {
+              onChunk(trimmed)
+            }
+          }
+        } else if (typeof content === 'object') {
+          onChunk(JSON.stringify(content))
+        } else {
+          onChunk(String(content))
+        }
+      }
+      
+      return response
+    } catch (e) {
+      console.error('[streamRequest] 云托管调用失败:', JSON.stringify(e))
+      
+      if (env.baseURL) {
+        console.warn('[streamRequest] 云托管失败，回退到 baseURL:', env.baseURL)
+      } else {
+        console.error('[streamRequest] 云托管失败且未配置 baseURL，无法回退')
+        throw e
+      }
+    }
+  }
 
-    uni.request({
+  // ========== 开发环境：使用 uni.request ==========
+  return new Promise((resolve, reject) => {
+    let base = env.baseURL.replace(/\/$/, '')
+    let path = url.startsWith('/') ? url : '/' + url
+    const fullUrl = base + path
+    
+    console.log('[streamRequest] 开发环境请求:', fullUrl)
+    console.log('[streamRequest] 请求数据:', data)
+
+    let buffer = ''
+    
+    const requestTask = uni.request({
       url: fullUrl,
       method: method,
       data: data,
@@ -196,28 +258,30 @@ export const streamRequest = async (options, onChunk) => {
         'Content-Type': 'application/json', 
         ...headers 
       },
+      enableChunked: true,
       timeout: timeout,
       success: (res) => {
         console.log('[streamRequest] 请求完成:', res.statusCode)
-        console.log('[streamRequest] 响应数据类型:', typeof res.data)
         
-        if (res.data) {
+        // 处理缓冲区剩余数据
+        if (buffer && buffer.trim() && onChunk) {
+          console.log('[streamRequest] 处理剩余缓冲区数据，长度:', buffer.length)
+          onChunk(buffer)
+          buffer = ''
+        }
+        
+        // 如果没有分块数据，但有响应数据（兼容非流式）
+        if (res.data && !buffer && onChunk) {
           let text = ''
-          if (res.data instanceof ArrayBuffer) {
-            const decoder = new TextDecoder('utf-8')
-            text = decoder.decode(res.data)
-          } else if (typeof res.data === 'string') {
+          if (typeof res.data === 'string') {
             text = res.data
           } else if (typeof res.data === 'object') {
             text = JSON.stringify(res.data)
           } else {
             text = String(res.data)
           }
-          
-          console.log('[streamRequest] 响应数据长度:', text.length)
-          console.log('[streamRequest] 响应数据前200字符:', text.substring(0, 200))
-          
-          if (text && onChunk) {
+          if (text) {
+            console.log('[streamRequest] 使用响应数据（非流式），长度:', text.length)
             onChunk(text)
           }
         }
@@ -225,10 +289,58 @@ export const streamRequest = async (options, onChunk) => {
         resolve(res)
       },
       fail: (err) => {
-        console.error('[streamRequest] 请求失败:', err)
+        console.error('[streamRequest] 请求失败:', JSON.stringify(err))
         reject(err)
+      },
+      onChunkReceived: (res) => {
+        console.log('[streamRequest] 收到分块数据，长度:', res.data ? res.data.length : 0)
+        
+        if (!res.data) return
+        
+        try {
+          let text = ''
+          if (res.data instanceof ArrayBuffer) {
+            const decoder = new TextDecoder('utf-8')
+            text = decoder.decode(res.data)
+          } else if (typeof res.data === 'string') {
+            text = res.data
+          } else {
+            text = String(res.data)
+          }
+          
+          if (!text) return
+          
+          buffer += text
+          
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          
+          console.log('[streamRequest] 完整行数:', lines.length, '缓冲区剩余:', buffer.length)
+          
+          for (const line of lines) {
+            if (line.trim() && onChunk) {
+              onChunk(line)
+            }
+          }
+        } catch (e) {
+          console.error('[streamRequest] 处理分块数据错误:', e)
+          if (res.data && onChunk) {
+            const rawText = typeof res.data === 'string' ? res.data : String(res.data)
+            onChunk(rawText)
+          }
+        }
       }
     })
+    
+    if (options.signal) {
+      options.signal.addEventListener('abort', () => {
+        console.log('[streamRequest] 请求被取消')
+        if (requestTask && requestTask.abort) {
+          requestTask.abort()
+        }
+        resolve({ data: null, statusCode: 499, errMsg: '请求被取消' })
+      })
+    }
   })
 }
 

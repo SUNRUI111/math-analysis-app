@@ -313,36 +313,41 @@ const processFinalContent = () => {
   }
   
   // 6. 清理和修复内容
+  // 先移除所有空格（包括字符之间的）
+  cleanContent = extractedContent.replace(/\s/g, '')
+  
+  // 匹配 STATUS_CHANGE（可能中间有空格）
+  const statusPattern = /\[STATUS[_ ]*CHANGE\]:(GREEN|YELLOW|RED)/gi
+  let match
+  while ((match = statusPattern.exec(cleanContent)) !== null) {
+    const color = match[1].toLowerCase()
+    if (color === 'green' || color === 'yellow' || color === 'red') {
+      statusChange = color
+      console.log('🎯 提取状态:', statusChange)
+    }
+  }
+  
   // 移除状态标记
-  extractedContent = extractedContent.replace(/\[STATUS_CHANGE\]:(GREEN|YELLOW|RED)/gi, '')
+  cleanContent = cleanContent.replace(/\[STATUS[_ ]*CHANGE\]:(GREEN|YELLOW|RED)/gi, '')
   
-  // 修复 HTML 标签问题
-  extractedContent = extractedContent.replace(/<spanstyle/g, '<span style')
-  extractedContent = extractedContent.replace(/font-weightbold/g, 'font-weight:bold')
-  extractedContent = extractedContent.replace(/color#([a-fA-F0-9]{3,6})/g, 'color:#$1')
-  extractedContent = extractedContent.replace(/color\s+#([a-fA-F0-9]{3,6})/g, 'color:#$1')
-  extractedContent = extractedContent.replace(/<\/span\s+>/g, '</span>')
-  extractedContent = extractedContent.replace(/<span\s+>/g, '<span>')
+  // 移除所有 HTML 标签
+  cleanContent = cleanContent.replace(/<[^>]+>/g, '')
   
-  // 修复 style 属性中缺少分号的问题
-  extractedContent = extractedContent.replace(/style='([^']*?)'\s*([a-zA-Z-]+:)/g, "style='$1; $2'")
-  extractedContent = extractedContent.replace(/style="([^"]*?)"\s*([a-zA-Z-]+:)/g, 'style="$1; $2"')
+  // 恢复中文标点后的空格（让句子更易读）
+  cleanContent = cleanContent.replace(/([。！？，、；：])/g, '$1 ')
   
-  // 修复 color:# 后面缺少空格的问题
-  extractedContent = extractedContent.replace(/(color:#[a-fA-F0-9]{3,6})([^;])/g, '$1; $2')
+  // 清理首尾空格
+  cleanContent = cleanContent.trim()
   
-  // 清理多余空格
-  extractedContent = extractedContent.replace(/\s+/g, ' ').trim()
-  
-  console.log('📝 最终内容长度:', extractedContent.length)
-  console.log('📝 最终内容:', extractedContent.substring(0, 300))
+  console.log('📝 最终内容长度:', cleanContent.length)
+  console.log('📝 最终内容:', cleanContent.substring(0, 300))
   
   streamBuffer.value = ''
   
   return {
-    content: extractedContent,
+    content: cleanContent,
     statusChange: statusChange,
-    hasContent: extractedContent.length > 0 || statusChange !== null
+    hasContent: cleanContent.length > 0 || statusChange !== null
   }
 }
 

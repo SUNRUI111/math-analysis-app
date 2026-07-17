@@ -10,8 +10,8 @@ const config = {
   prod: {
     baseURL: '',
     useCloud: true,
-    serviceName: 'django-x4nw',
-    envId: 'prod-d4g5dgxime6e394c8',
+    serviceName: '',
+    envId: '',
     timeout: 60000
   }
 }

@@ -66,22 +66,25 @@
           </scroll-view>
 
           <view class="input-area">
-            <textarea
-              v-model="userInput"
-              @confirm="sendMessage"
-              :placeholder="isDiagnoseEnded ? '本节思维摸底已完成！' : '输入你的想法...'"
-              :disabled="isAiTyping || isDiagnoseEnded"
-              class="input-textarea"
-              auto-height
-              maxlength="500"
-            ></textarea>
-            <button
-              @click="sendMessage"
-              :disabled="isAiTyping || !userInput.trim() || isDiagnoseEnded"
-              class="send-btn"
-            >
-              发送
-            </button>
+            <view class="input-wrapper">
+              <textarea
+                v-model="userInput"
+                @confirm="sendMessage"
+                :placeholder="isDiagnoseEnded ? '本节思维摸底已完成！' : '发消息'"
+                :disabled="isAiTyping || isDiagnoseEnded"
+                class="input-textarea"
+                auto-height
+                maxlength="500"
+              ></textarea>
+            </view>
+            <view class="input-right">
+              <view 
+                @click="sendMessage"
+                :class="['send-btn', { disabled: isAiTyping || !userInput.trim() || isDiagnoseEnded }]"
+              >
+                <text class="send-icon">➤</text>
+              </view>
+            </view>
           </view>
         </view>
       </view>
@@ -94,6 +97,8 @@
         </view>
       </view>
     </view>
+
+    <CustomTabBar />
 
     <view v-if="showDropdown" class="global-dropdown-overlay" @click="closeGlobalDropdown">
       <view class="global-dropdown-menu" @click.stop>
@@ -111,16 +116,17 @@
         </scroll-view>
       </view>
     </view>
-
   </view>
 </template>
 
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useKnowledgeTreeStore } from '../../store/knowledgeTree'
 import KnowledgeTree from '../../components/KnowledgeTree.vue'
 import MathMarkdown from '../../components/MathMarkdown.vue'
+import CustomTabBar from '../../components/CustomTabBar.vue'
 import { streamRequest, request } from '../../utils/api'
 
 const store = useKnowledgeTreeStore()
@@ -619,6 +625,14 @@ onMounted(() => {
   store.fetchTree()
 })
 
+onShow(() => {
+  if (store.state.diagnosisTree) {
+    treeData.value = store.state.diagnosisTree
+  } else {
+    store.fetchTree()
+  }
+})
+
 onUnmounted(() => {
   streamBuffer.value = ''
   stopStream()
@@ -632,7 +646,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   background-color: #f5f7fa;
-  overflow: hidden;
 }
 
 .fixed-top {
@@ -649,6 +662,7 @@ onUnmounted(() => {
   overflow-y: auto;
   overflow-x: hidden;
   padding-top: 120px;
+  padding-bottom: 56px;
 }
 
 .header {
@@ -721,7 +735,7 @@ onUnmounted(() => {
 
 .chat-scroll {
   flex: 1;
-  padding: 15px 15px 100px 15px;
+  padding: 15px 15px 170px 15px;
 }
 
 .message-row {
@@ -783,43 +797,86 @@ onUnmounted(() => {
 }
 
 .input-area {
-  background: #fff;
-  padding: 8px 12px;
-  border-top: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.95);
+  padding: 10px 15px;
   display: flex;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
   position: fixed;
-  bottom: 0;
+  bottom: 56px;
   left: 0;
   right: 0;
   z-index: 9998;
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(10px);
+}
+
+.input-wrapper {
+  flex: 1;
+  background: #f8fafc;
+  border-radius: 24px;
+  padding: 6px 10px;
+  border: 1px solid #e2e8f0;
+  transition: all 0.2s ease;
+}
+
+.input-wrapper:focus-within {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
 }
 
 .input-textarea {
-  flex: 1;
-  min-height: 36px;
+  width: 100%;
+  min-height: 32px;
   max-height: 120px;
   padding: 8px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  font-size: 14px;
+  background: transparent;
+  border: none;
+  border-radius: 20px;
+  font-size: 15px;
+  color: #1e293b;
+  box-sizing: border-box;
+}
+
+.input-textarea::placeholder {
+  color: #94a3b8;
+}
+
+.input-right {
+  display: flex;
+  align-items: center;
 }
 
 .send-btn {
-  padding: 8px 20px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
   background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: #fff;
-  border: none;
-  border-radius: 18px;
-  font-size: 14px;
-  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.4);
 }
 
-.send-btn[disabled] {
+.send-btn:active {
+  transform: scale(0.95);
+  box-shadow: 0 1px 4px rgba(59, 130, 246, 0.3);
+}
+
+.send-btn.disabled {
   background: #cbd5e1;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.send-icon {
+  font-size: 20px;
+  color: #fff;
+  font-weight: bold;
 }
 
 .empty-section {

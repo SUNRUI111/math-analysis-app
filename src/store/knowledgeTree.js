@@ -114,8 +114,8 @@ const TRAIN_TREE_DATA = {
   ]
 }
 
-async function fetchTree() {
-  if (state.diagnosisTree) return
+async function fetchTree(force = false) {
+  if (state.diagnosisTree && !force) return
   
   try {
     const response = await request({
@@ -148,12 +148,12 @@ async function fetchTree() {
   }
 }
 
-async function fetchTrainTree() {
-  if (state.trainTree) return
+async function fetchTrainTree(force = false) {
+  if (state.trainTree && !force) return
   
   try {
     const response = await request({
-      url: 'api/train/tree',
+      url: '/api/train/tree',
       method: 'GET'
     })
     console.debug('[knowledgeTree] fetchTrainTree response:', response)

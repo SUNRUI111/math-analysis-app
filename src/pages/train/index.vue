@@ -26,14 +26,18 @@
       </view>
     </view>
 
+    <CustomTabBar />
+
   </view>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import { useKnowledgeTreeStore } from '../../store/knowledgeTree'
 import KnowledgeTree from '../../components/KnowledgeTree.vue'
 import ThreeScene from '../../components/ThreeScene.vue'
+import CustomTabBar from '../../components/CustomTabBar.vue'
 
 const store = useKnowledgeTreeStore()
 
@@ -82,6 +86,17 @@ watch(() => store.state.trainTree, (newData) => {
 onMounted(() => {
   store.fetchTrainTree()
 })
+
+onShow(() => {
+  if (store.state.trainTree) {
+    treeData.value = store.state.trainTree
+  } else {
+    store.fetchTrainTree()
+  }
+})
+
+onUnmounted(() => {
+})
 </script>
 
 <style scoped>
@@ -90,7 +105,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   background-color: #f5f7fa;
-  overflow: hidden;
 }
 
 .fixed-top {
@@ -98,7 +112,7 @@ onMounted(() => {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 9999;
+  z-index: 9000;
   background: #f5f7fa;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
 }
@@ -108,6 +122,7 @@ onMounted(() => {
   overflow-y: auto;
   overflow-x: hidden;
   padding-top: 100px;
+  padding-bottom: 56px;
 }
 
 .tree-section {
